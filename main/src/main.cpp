@@ -15,11 +15,16 @@ extern "C" void app_main()
     ESP_ERROR_CHECK(pid_storage::load(pid_storage::Controller::motor3, motor_pid_configs[2]));
     ESP_ERROR_CHECK(pid_storage::load(pid_storage::Controller::motor4, motor_pid_configs[3]));
 
+    float imu_rotate_angle = 0.0f;
+    ESP_ERROR_CHECK(pid_storage::load_imu_rotation(imu_rotate_angle));
+
     // Initialize MPU6050
     gy521 imu = gy521({
         .gy521_scl = pins::MPU6050_SCL,
         .gy521_sda = pins::MPU6050_SDA,
-        .enable_interrupt = true
+        .enable_interrupt = true,
+        .rotate_angle = imu_rotate_angle,
+        .reverse_z_axis = true
     });
 
     //Initialize BDC
@@ -129,5 +134,20 @@ extern "C" void app_main()
         &battery_voltage_task_handle,
         1
     );
+
+    if (tasks::connect_wifi())
+    {
+        TaskHandle_t web_api_task_handle = nullptr;
+        xTaskCreatePinnedToCore(
+            tasks::web_api_task,
+            "WebAPITask",
+            WEB_API_TASK_STACK_DEPTH,
+            &share_contents,
+            WEB_API_TASK_PRIORITY,
+            &web_api_task_handle,
+            1
+        );
+    }
+
     while (true) vTaskDelay(portMAX_DELAY);
 }

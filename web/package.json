@@ -1,0 +1,11 @@
+{
+  "name": "robot-tuner-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone Web tuning console for ESP32-S3 Robot (IMU, Battery, BDC Motor PID, OTA)",
+  "scripts": {
+    "start": "node ./server.mjs",
+    "dev": "node ./server.mjs"
+  }
+}

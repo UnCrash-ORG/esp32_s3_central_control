@@ -10,12 +10,14 @@
 #include "soc/gpio_num.h"
 #include "mpu6050.h"
 #include "components/MahonyAHRS/MahonyAHRS.h"
+#include <atomic>
 #include "mutex"
 
 namespace robot
 {
     constexpr int CORRECTION_SAMPLES = 300;
-    constexpr int CACHE_LIFETIME_MS = 10;
+    constexpr int MIN_UPDATE_INTERVAL_US = 2000;
+    constexpr uint32_t I2C_CLOCK_SPEED_HZ = 400000;
     constexpr float G = 9.80665f;
     constexpr float DEG_TO_RAD = std::numbers::pi_v<float> / 180.0f;
     constexpr int I2C_TRANS_QUEUE_LENGTH = 0;
@@ -46,25 +48,41 @@ namespace robot
         };
         gy521(const gy521_config_t& config);
         gy521_data_t get_data();
-        void cal_gyl_block();
+        gy521_data_t peek_data();
+        void reset_ahrs();
+        void set_rotate_angle(float rotate_angle_rad);
+        float get_rotate_angle() const;
+        void start_calibration();
+        bool is_calibrating() const;
+        void cal();
 
     private:
         gy521_config_t config;
         mpu6050_handle_t mpu6050_handle{};
         i2c_master_bus_handle_t i2c_handle{};
         uint64_t last_seen = 0;
+        float correction_ax = 0;
+        float correction_ay = 0;
+        float correction_az = 0;
         float correction_gx = 0;
         float correction_gy = 0;
         float correction_gz = 0;
+        std::atomic<int> calib_samples_remaining{0};
+        double calib_sum_ax = 0;
+        double calib_sum_ay = 0;
+        double calib_sum_az = 0;
+        double calib_sum_gx = 0;
+        double calib_sum_gy = 0;
+        double calib_sum_gz = 0;
         gy521_data_t buffer{};
         std::mutex global_read_lock;
+        std::mutex cache_lock;
 
-        float angle_sin = 2;
-        float angle_cos = 2;
-        inline float sin(float angle);
-        inline float cos(float angle);
-        inline mpu6050_accel_value_t transform(const mpu6050_accel_value_t& value);
-        inline mpu6050_gyro_value_t transform(const mpu6050_gyro_value_t& value);
+        std::atomic<float> current_rotate_angle{0.0f};
+        float angle_sin = 0.0f;
+        float angle_cos = 1.0f;
+        inline mpu6050_accel_value_t transform(const mpu6050_accel_value_t& value) const;
+        inline mpu6050_gyro_value_t transform(const mpu6050_gyro_value_t& value) const;
     };
 } // robot
 

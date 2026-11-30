@@ -156,7 +156,7 @@ static void reply_ok(const uart_port_t uart_num)
                 {
                     if (true_crc32 != recv_msg.payload.acquire_imu.crc32) continue;
 
-                    const auto imu_data = sharing_contents->devices.imu.get_data();
+                    const auto imu_data = sharing_contents->devices.imu.peek_data();
 
                     auto send_msg = uart::packet{};
                     memcpy(send_msg.header.magic, uart::MAGIC_NUM, 2);

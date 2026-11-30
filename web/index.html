@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8"/>
+    <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+    <title>Robot 调参控制台 · ESP32-S3</title>
+    <link href="./style.css" rel="stylesheet"/>
+</head>
+<body>
+<!-- Top connection & system status bar -->
+<header class="topbar">
+    <div class="brand">
+        <div class="brand-mark">R</div>
+        <div>
+            <h1>Robot 远程调参控制台</h1>
+            <p class="subtitle" id="deviceMetaText">未连接设备 · 输入 ESP32 IP 或开启离线演示</p>
+        </div>
+    </div>
+
+    <div class="conn-controls">
+        <div class="input-group">
+            <label for="espHostInput">ESP32 地址</label>
+            <input
+                    autocomplete="off"
+                    id="espHostInput"
+                    placeholder="默认 192.168.4.1"
+                    spellcheck="false"
+                    type="text"
+                    value="192.168.4.1"
+            />
+        </div>
+
+        <div class="input-group compact">
+            <label for="pollRateSelect">推送率</label>
+            <select id="pollRateSelect">
+                <option value="100">10 Hz</option>
+                <option value="50">20 Hz</option>
+                <option selected value="33">30 Hz</option>
+                <option value="20">50 Hz</option>
+            </select>
+        </div>
+
+        <button class="btn btn-primary" id="connectBtn" type="button">连接设备</button>
+        <button class="btn btn-ghost" id="demoBtn" title="无硬件时模拟实时遥测与调参交互" type="button">离线演示
+        </button>
+
+        <div class="status-pill disconnected" id="connStatusPill">
+            <span class="dot"></span>
+            <span id="connStatusText">未连接</span>
+        </div>
+    </div>
+</header>
+
+<!-- Navigation tab bar -->
+<nav class="tabbar">
+    <div class="tabs">
+        <button class="tab active" data-tab="telemetry" type="button">实时遥测监控</button>
+        <button class="tab" data-tab="pid" type="button">BDC 电机 PID 调参</button>
+        <button class="tab" data-tab="ota" type="button">OTA 固件升级</button>
+    </div>
+
+    <div class="telemetry-quickbar">
+        <div class="quick-metric" title="电池实时电压">
+            <span class="qm-label">电池电压</span>
+            <span class="qm-value" id="quickBatteryVal">--.-- V</span>
+        </div>
+        <div class="quick-metric" title="HTTP 接口往返延迟">
+            <span class="qm-label">延迟</span>
+            <span class="qm-value" id="quickLatencyVal">-- ms</span>
+        </div>
+        <div class="quick-metric" title="WiFi 信号强度">
+            <span class="qm-label">RSSI</span>
+            <span class="qm-value" id="quickRssiVal">-- dBm</span>
+        </div>
+        <button class="btn btn-sm btn-ghost" id="pauseChartBtn" type="button">暂停波形</button>
+        <button class="btn btn-sm btn-ghost" id="clearChartBtn" type="button">清空波形</button>
+    </div>
+</nav>
+
+<main class="container">
+    <!-- ==================== Tab 1: Real-time Telemetry ==================== -->
+    <section class="tab-panel active" id="tab-telemetry">
+        <!-- Row 1: Battery + Attitude Horizon + 4x BDC Motor Speeds -->
+        <div class="grid-top">
+            <!-- Battery status card -->
+            <article class="card battery-card">
+                <div class="card-header">
+                    <h2>电池状态</h2>
+                    <select class="mini-select" id="batterySpecSelect" title="选择锂电池串数用于估算电量百分比">
+                        <option selected value="auto">自动识别串数</option>
+                        <option value="2">2S (6.6V - 8.4V)</option>
+                        <option value="3">3S (9.9V - 12.6V)</option>
+                        <option value="4">4S (13.2V - 16.8V)</option>
+                        <option value="6">6S (19.8V - 25.2V)</option>
+                    </select>
+                </div>
+
+                <div class="battery-main">
+                    <div class="battery-voltage-num">
+                        <span id="batteryVoltageText">0.00</span>
+                        <small>V</small>
+                    </div>
+                    <div class="battery-meta">
+                        <span class="badge" id="batteryCellsBadge">--S</span>
+                        <span id="batteryPctText">--%</span>
+                    </div>
+                </div>
+
+                <div class="battery-bar-track">
+                    <div class="battery-bar-fill" id="batteryBarFill" style="width: 0%"></div>
+                </div>
+                <p class="muted-note" id="batteryHintText">等待电池 ADC 采样数据…</p>
+            </article>
+
+            <!-- IMU Euler angles card (Yaw / Pitch / Roll) -->
+            <article class="card attitude-card">
+                <div class="card-header">
+                    <h2>IMU 姿态角 (Yaw / Pitch / Roll)</h2>
+                    <div class="segmented" id="angleUnitToggle">
+                        <button class="seg-btn active" data-unit="deg" type="button">角度 (°)</button>
+                        <button class="seg-btn" data-unit="rad" type="button">弧度 (rad)</button>
+                    </div>
+                </div>
+
+                <div class="attitude-body">
+                    <canvas height="160" id="attitudeCanvas" title="三维姿态地平仪示意" width="160"></canvas>
+                    <div class="euler-list">
+                        <div class="euler-item">
+                            <span class="axis-tag axis-yaw">YAW</span>
+                            <div class="euler-vals">
+                                <strong id="yawPrimary">0.00°</strong>
+                                <small id="yawSecondary">0.0000 rad</small>
+                            </div>
+                        </div>
+                        <div class="euler-item">
+                            <span class="axis-tag axis-pitch">PITCH</span>
+                            <div class="euler-vals">
+                                <strong id="pitchPrimary">0.00°</strong>
+                                <small id="pitchSecondary">0.0000 rad</small>
+                            </div>
+                        </div>
+                        <div class="euler-item">
+                            <span class="axis-tag axis-roll">ROLL</span>
+                            <div class="euler-vals">
+                                <strong id="rollPrimary">0.00°</strong>
+                                <small id="rollSecondary">0.0000 rad</small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="imu-rot-bar">
+                    <span class="imu-rot-label"
+                          title="芯片平面旋转角 rotate_angle（持久化至 NVS 并自动刷新三角函数缓存）">安装旋转角</span>
+                    <div class="imu-rot-presets" id="imuRotPresets">
+                        <button class="preset-btn" data-deg="0" type="button">0°</button>
+                        <button class="preset-btn" data-deg="90" type="button">90°</button>
+                        <button class="preset-btn" data-deg="180" type="button">180°</button>
+                        <button class="preset-btn" data-deg="-90" type="button">-90°</button>
+                    </div>
+                    <div class="imu-rot-input-wrap">
+                        <input id="imuRotateDegInput" max="360" min="-360" step="any" type="number" value="90"/>
+                        <span>°</span>
+                    </div>
+                    <button class="btn btn-sm btn-primary" id="saveImuRotBtn" type="button">保存角度</button>
+                </div>
+
+                <div class="imu-actions-bar">
+                    <span class="muted-note" id="imuRotateRadHint">当前生效: 90.0° (1.5708 rad)</span>
+                    <div class="imu-actions-btns">
+                        <button class="btn btn-sm btn-ghost" id="resetAhrsBtn" title="重置 Mahony AHRS 四元数，将当前姿态/航向归零"
+                                type="button">
+                            AHRS 调零
+                        </button>
+                        <button class="btn btn-sm btn-ghost" id="calibrateGyroBtn" title="保持车体水平静止约 3 秒，重新采集 300 组样本同时校准加速度计与陀螺仪零偏"
+                                type="button">
+                            重调零传感器
+                        </button>
+                    </div>
+                </div>
+            </article>
+
+            <!-- 4-channel BDC motor speed overview card -->
+            <article class="card motors-overview-card">
+                <div class="card-header">
+                    <h2>BDC 电机实时转速</h2>
+                    <div class="segmented" id="speedUnitToggle">
+                        <button class="seg-btn active" data-unit="rps" type="button">RPS (转/秒)</button>
+                        <button class="seg-btn" data-unit="rpm" type="button">RPM (转/分)</button>
+                    </div>
+                </div>
+
+                <div class="motor-speed-grid">
+                    <div class="motor-speed-item m1">
+                        <div class="ms-head">
+                            <span class="m-badge m1">M1 左前 (FL)</span>
+                            <span class="ms-sub" id="m1SubSpeed">0.0 RPM</span>
+                        </div>
+                        <div class="ms-val" id="m1MainSpeed">0.000 RPS</div>
+                        <div class="ms-bar">
+                            <div class="ms-bar-fill" id="m1Bar"></div>
+                        </div>
+                    </div>
+
+                    <div class="motor-speed-item m2">
+                        <div class="ms-head">
+                            <span class="m-badge m2">M2 右前 (FR)</span>
+                            <span class="ms-sub" id="m2SubSpeed">0.0 RPM</span>
+                        </div>
+                        <div class="ms-val" id="m2MainSpeed">0.000 RPS</div>
+                        <div class="ms-bar">
+                            <div class="ms-bar-fill" id="m2Bar"></div>
+                        </div>
+                    </div>
+
+                    <div class="motor-speed-item m3">
+                        <div class="ms-head">
+                            <span class="m-badge m3">M3 左后 (RL)</span>
+                            <span class="ms-sub" id="m3SubSpeed">0.0 RPM</span>
+                        </div>
+                        <div class="ms-val" id="m3MainSpeed">0.000 RPS</div>
+                        <div class="ms-bar">
+                            <div class="ms-bar-fill" id="m3Bar"></div>
+                        </div>
+                    </div>
+
+                    <div class="motor-speed-item m4">
+                        <div class="ms-head">
+                            <span class="m-badge m4">M4 右后 (RR)</span>
+                            <span class="ms-sub" id="m4SubSpeed">0.0 RPM</span>
+                        </div>
+                        <div class="ms-val" id="m4MainSpeed">0.000 RPS</div>
+                        <div class="ms-bar">
+                            <div class="ms-bar-fill" id="m4Bar"></div>
+                        </div>
+                    </div>
+                </div>
+            </article>
+        </div>
+
+        <!-- Row 2: 4-channel BDC motor speed waveform (step-response view) -->
+        <article class="card chart-card">
+            <div class="card-header">
+                <div>
+                    <h2>BDC 电机转速波形</h2>
+                    <p class="card-desc">实时观测四轮转速响应曲线（点击图例可单独显示/隐藏某一路电机）</p>
+                </div>
+                <div class="series-toggles" id="motorChartToggles">
+                    <button class="chip active" data-series="0" type="button"><i style="background:#38bdf8"></i>M1 左前
+                    </button>
+                    <button class="chip active" data-series="1" type="button"><i style="background:#34d399"></i>M2 右前
+                    </button>
+                    <button class="chip active" data-series="2" type="button"><i style="background:#fbbf24"></i>M3 左后
+                    </button>
+                    <button class="chip active" data-series="3" type="button"><i style="background:#f472b6"></i>M4 右后
+                    </button>
+                </div>
+            </div>
+            <div class="canvas-wrap tall">
+                <canvas id="motorChartCanvas"></canvas>
+            </div>
+        </article>
+
+        <!-- Row 3: IMU 3-axis accelerometer & gyroscope readouts and waveforms -->
+        <div class="grid-two">
+            <!-- 3-axis accelerometer -->
+            <article class="card chart-card">
+                <div class="card-header">
+                    <h2>IMU 三轴加速度 (m/s²)</h2>
+                    <div class="xyz-readouts">
+                        <span class="xyz-pill x">AX <strong id="axText">0.000</strong></span>
+                        <span class="xyz-pill y">AY <strong id="ayText">0.000</strong></span>
+                        <span class="xyz-pill z">AZ <strong id="azText">0.000</strong></span>
+                    </div>
+                </div>
+                <div class="canvas-wrap">
+                    <canvas id="accelChartCanvas"></canvas>
+                </div>
+            </article>
+
+            <!-- 3-axis gyroscope -->
+            <article class="card chart-card">
+                <div class="card-header">
+                    <div class="header-inline">
+                        <h2>IMU 三轴角速度</h2>
+                        <div class="segmented" id="gyroUnitToggle">
+                            <button class="seg-btn active" data-unit="rad" type="button">rad/s</button>
+                            <button class="seg-btn" data-unit="deg" type="button">°/s</button>
+                        </div>
+                    </div>
+                    <div class="xyz-readouts">
+                        <span class="xyz-pill x">GX <strong id="gxText">0.000</strong></span>
+                        <span class="xyz-pill y">GY <strong id="gyText">0.000</strong></span>
+                        <span class="xyz-pill z">GZ <strong id="gzText">0.000</strong></span>
+                    </div>
+                </div>
+                <div class="canvas-wrap">
+                    <canvas id="gyroChartCanvas"></canvas>
+                </div>
+            </article>
+        </div>
+
+        <!-- Row 4: Euler angle history waveform -->
+        <article class="card chart-card">
+            <div class="card-header">
+                <h2>姿态角波形 (Yaw / Pitch / Roll)</h2>
+                <span class="muted-note">随上方角度/弧度单位同步切换</span>
+            </div>
+            <div class="canvas-wrap">
+                <canvas id="eulerChartCanvas"></canvas>
+            </div>
+        </article>
+    </section>
+
+    <!-- ==================== Tab 2: BDC Motor PID Tuning ==================== -->
+    <section class="tab-panel" id="tab-pid">
+        <div class="pid-toolbar card">
+            <div class="pid-toolbar-left">
+                <h2>四路 BDC 电机 PID 参数配置（NVS 掉电持久化）</h2>
+                <p class="card-desc">
+                    修改并点击保存后，固件立即热更新对应电机的闭环控制器并写入 ESP32 NVS 分区，重启后自动生效。
+                </p>
+            </div>
+            <div class="pid-toolbar-actions">
+                <button class="btn btn-ghost" id="reloadPidBtn" type="button">从固件读取</button>
+                <button class="btn btn-ghost" id="syncM1ToAllBtn" title="将 M1 的输入值一键填充至 M2/M3/M4"
+                        type="button">复制 M1 到全部
+                </button>
+                <button class="btn btn-ghost" id="exportPidBtn" type="button">导出备份</button>
+                <label class="btn btn-ghost file-btn">
+                    导入 JSON
+                    <input accept=".json,application/json" hidden id="importPidInput" type="file"/>
+                </label>
+                <button class="btn btn-primary" id="saveAllPidBtn" type="button">保存全部四路并持久化</button>
+            </div>
+        </div>
+
+        <div class="alert alert-warn" hidden id="pidZeroOutputWarning">
+            <strong>提示：</strong>检测到部分电机的 <code>output_min</code> 与 <code>output_max</code> 均为
+            <code>0</code>。
+            <code>espp::Pid</code> 会将控制输出限幅在 <code>[output_min, output_max]</code> 区间内（本工程 MCPWM
+            占空比计数值上限约为 <code>±50</code>），调参时请先设置合理的输出限幅与积分限幅！
+        </div>
+
+        <!-- Inline live motor speed reference chart inside PID tab -->
+        <article class="card chart-card compact-chart-card">
+            <div class="card-header">
+                <div>
+                    <h2>实时电机转速监控（调参对照视图）</h2>
+                </div>
+                <div class="xyz-readouts">
+                    <span class="xyz-pill" style="border-color:#38bdf8">M1 <strong
+                            id="pidM1Speed">0.00 RPS</strong></span>
+                    <span class="xyz-pill" style="border-color:#34d399">M2 <strong
+                            id="pidM2Speed">0.00 RPS</strong></span>
+                    <span class="xyz-pill" style="border-color:#fbbf24">M3 <strong
+                            id="pidM3Speed">0.00 RPS</strong></span>
+                    <span class="xyz-pill" style="border-color:#f472b6">M4 <strong
+                            id="pidM4Speed">0.00 RPS</strong></span>
+                </div>
+            </div>
+            <div class="canvas-wrap">
+                <canvas id="pidLiveMotorCanvas"></canvas>
+            </div>
+        </article>
+
+        <div class="pid-cards-grid" id="pidCardsContainer">
+            <!-- Dynamically populated M1..M4 PID cards by app.js -->
+        </div>
+    </section>
+
+    <!-- ==================== Tab 3: OTA Firmware Update ==================== -->
+    <section class="tab-panel" id="tab-ota">
+        <div class="ota-layout">
+            <article class="card">
+                <div class="card-header">
+                    <h2>当前运行固件信息</h2>
+                    <button class="btn btn-sm btn-ghost" id="refreshInfoBtn" type="button">刷新信息</button>
+                </div>
+                <dl class="info-list">
+                    <div>
+                        <dt>工程名称</dt>
+                        <dd id="infoProject">--</dd>
+                    </div>
+                    <div>
+                        <dt>固件版本</dt>
+                        <dd id="infoVersion">--</dd>
+                    </div>
+                    <div>
+                        <dt>编译时间</dt>
+                        <dd id="infoBuildTime">--</dd>
+                    </div>
+                    <div>
+                        <dt>ESP-IDF 版本</dt>
+                        <dd id="infoIdfVer">--</dd>
+                    </div>
+                    <div>
+                        <dt>当前运行分区</dt>
+                        <dd id="infoRunningPart">--</dd>
+                    </div>
+                    <div>
+                        <dt>目标写入分区</dt>
+                        <dd id="infoNextPart">--</dd>
+                    </div>
+                    <div>
+                        <dt>OTA 分区容量</dt>
+                        <dd id="infoSlotSize">--</dd>
+                    </div>
+                    <div>
+                        <dt>剩余堆内存</dt>
+                        <dd id="infoFreeHeap">--</dd>
+                    </div>
+                    <div>
+                        <dt>已运行时间</dt>
+                        <dd id="infoUptime">--</dd>
+                    </div>
+                </dl>
+            </article>
+
+            <article class="card">
+                <div class="card-header">
+                    <h2>上传新固件 (.bin)</h2>
+                </div>
+
+                <p class="card-desc">
+                    请选择编译生成的应用程序镜像文件（PlatformIO 默认路径为
+                    <code>.pio/build/esp32-s3-devkitc-1/firmware.bin</code> 或 <code>Robot.bin</code>，请勿上传 <code>bootloader.bin</code>
+                    或 <code>partitions.bin</code>）。
+                </p>
+
+                <label class="dropzone" id="otaDropZone">
+                    <input accept=".bin,application/octet-stream" hidden id="otaFileInput" type="file"/>
+                    <div class="dropzone-content">
+                        <div class="dropzone-icon">⬆</div>
+                        <p id="otaFileTitle">点击选择或拖拽 <code>.bin</code> 固件文件到此处</p>
+                        <small id="otaFileSubtitle">前端将在上传前自动校验 ESP32 App 镜像头 (0xE9 /
+                            esp_app_desc)</small>
+                    </div>
+                </label>
+
+                <div class="ota-parsed-box" hidden id="otaParsedMeta">
+                    <h4>镜像文件预检通过</h4>
+                    <div class="ota-parsed-grid">
+                        <span>工程：<strong id="binProject">--</strong></span>
+                        <span>版本：<strong id="binVersion">--</strong></span>
+                        <span>编译：<strong id="binDate">--</strong></span>
+                        <span>大小：<strong id="binSize">--</strong></span>
+                    </div>
+                </div>
+
+                <div class="alert alert-danger" hidden id="otaFileError"></div>
+
+                <div class="ota-progress-section" hidden id="otaProgressSection">
+                    <div class="ota-progress-head">
+                        <span id="otaStageText">准备上传…</span>
+                        <span id="otaPctText">0%</span>
+                    </div>
+                    <div class="progress-track">
+                        <div class="progress-fill" id="otaProgressBar" style="width: 0%"></div>
+                    </div>
+                    <small class="muted-note" id="otaDetailText"></small>
+                </div>
+
+                <div class="ota-actions">
+                    <button class="btn btn-primary" disabled id="uploadOtaBtn" type="button">开始 OTA 升级并重启
+                    </button>
+                </div>
+            </article>
+        </div>
+    </section>
+</main>
+
+<!-- Floating toast notification container -->
+<div class="toast-container" id="toastContainer"></div>
+
+<script src="./app.js" type="module"></script>
+</body>
+</html>

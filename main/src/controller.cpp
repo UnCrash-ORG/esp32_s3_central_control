@@ -14,16 +14,17 @@ constexpr TickType_t FREQ_MS = pdMS_TO_TICKS(10);
 
 [[ noreturn ]] void robot::tasks::controller_task(void* pvParameter)
 {
-    TickType_t xLastWakeTime = 0;;
-
     espp::Pid::Config yaw_pid_config{};
     ESP_ERROR_CHECK(pid_storage::load(pid_storage::Controller::yaw, yaw_pid_config));
     auto yaw_controller = espp::Pid(yaw_pid_config);
 
+    TickType_t xLastWakeTime = xTaskGetTickCount();
+
     while (true)
     {
         auto sharing_contents = static_cast<robot::sharing_contents*>(pvParameter); //NOLINT, because exactly I will modify these motors
-        const auto pitch = sharing_contents->devices.imu.get_data().pitch_rad;
+        const auto imu_data = sharing_contents->devices.imu.get_data();
+        const auto pitch = imu_data.pitch_rad;
 
         //Entering CRITICAL
         sharing_contents->sharing_variables.target_speed_mutex.lock();
@@ -34,7 +35,7 @@ constexpr TickType_t FREQ_MS = pdMS_TO_TICKS(10);
         //Leaving CRITICAL
 
         //Calc the omega
-        const auto yaw_e = target_yaw_rad - sharing_contents->devices.imu.get_data().yaw_rad;
+        const auto yaw_e = target_yaw_rad - imu_data.yaw_rad;
         const auto target_omega_rad = yaw_controller.update(yaw_e);
 
         const float v_fl_rps = (target_vx - target_vy - target_omega_rad * K) / PERIMETER_WHEEL_M;

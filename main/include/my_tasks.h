@@ -23,6 +23,9 @@ namespace robot
     constexpr int BAT_TASK_PRIORITY = configMAX_PRIORITIES - 2;
     constexpr int BAT_TASK_STACK_DEPTH = 4 * 1024;;
 
+    constexpr int WEB_API_TASK_PRIORITY = 5;
+    constexpr int WEB_API_TASK_STACK_DEPTH = 8 * 1024;
+
     struct sharing_contents //NOLINT
     {
         struct sharing_variables
@@ -48,6 +51,8 @@ namespace robot
         [[ noreturn ]] void controller_task(void* pvParameter);
         [[ noreturn ]] void uart_task(void* pvParameter);
         [[ noreturn ]] void battery_voltage_check(void* pvParameters);
+        bool connect_wifi();
+        [[ noreturn ]] void web_api_task(void* pvParameter);
     }
 }
 

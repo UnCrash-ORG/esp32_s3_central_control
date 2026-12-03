@@ -4,3 +4,4 @@ dependencies:
   gin66/fastaccelstepper: "^2.0.1"
   tny-robotics/mpu6050-esp-idf: "^1.1.0"
   espressif/servo: "^1.0.0"
+  espressif/cjson: "^1.7.0"

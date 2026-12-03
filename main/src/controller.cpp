@@ -25,6 +25,21 @@ constexpr TickType_t FREQ_MS = pdMS_TO_TICKS(10);
         const auto sharing_contents = static_cast<tasks::sharing_contents*>(pvParameter);
         {
             auto lock = std::lock_guard(sharing_contents->sharing_variables.controller_mutex);
+
+            // Prevent catch-up spin after resuming from a long pause
+            const TickType_t now_tick = xTaskGetTickCount();
+            if (now_tick - xLastWakeTime > FREQ_MS * 2)
+            {
+                xLastWakeTime = now_tick;
+            }
+
+            // Apply updated Yaw PID parameters if modified via web API
+            if (sharing_contents->sharing_variables.yaw_pid_dirty.exchange(false, std::memory_order_acquire))
+            {
+                std::lock_guard yaw_lock(sharing_contents->sharing_variables.yaw_pid_mutex);
+                yaw_controller.set_config(sharing_contents->sharing_variables.yaw_pid_config);
+            }
+
             const auto imu_data = sharing_contents->devices.imu.get_data();
             const auto pitch = imu_data.pitch_rad;
 
@@ -49,8 +64,7 @@ constexpr TickType_t FREQ_MS = pdMS_TO_TICKS(10);
             sharing_contents->devices.motors[1].control_task(v_fr_rps, pitch);
             sharing_contents->devices.motors[2].control_task(v_rl_rps, pitch);
             sharing_contents->devices.motors[3].control_task(v_rr_rps, pitch);
-
-            xTaskDelayUntil(&xLastWakeTime, FREQ_MS);
         }
+        xTaskDelayUntil(&xLastWakeTime, FREQ_MS);
     }
 }

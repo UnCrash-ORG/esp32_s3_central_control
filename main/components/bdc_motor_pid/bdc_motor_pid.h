@@ -37,8 +37,9 @@ namespace robot::bdc_motor_pid
     class bdc_motor_pid : private espp::Pid
     {
     public:
-        bdc_motor_pid(const motor_config_t& motor_config, const espp::Pid::Config& pid_config);
+        explicit bdc_motor_pid(const motor_config_t& motor_config, const espp::Pid::Config& pid_config);
         void control_task(float target_rps, float pitch_rad);
+        void stop();
         void temporary_override_pid(const Config& config);
         float get_now_rps();
         float kg = 0;

@@ -35,6 +35,9 @@ namespace robot::tasks
             std::atomic<float> battery_voltage_v;
             std::mutex target_speed_mutex; //Lock for modify target speed on web/uart
             std::mutex controller_mutex; //Lock for pausing controller
+            espp::Pid::Config yaw_pid_config{};
+            std::mutex yaw_pid_mutex;
+            std::atomic<bool> yaw_pid_dirty{false};
         };
 
         struct devices

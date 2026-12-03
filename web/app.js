@@ -9,10 +9,10 @@ const WS_TELEMETRY_MAGIC = 0x52425431; // "RBT1" 64-byte binary packet magic
 const WS_TELEMETRY_BYTES = 64;
 
 const MOTOR_NAMES = [
-    {id: 1, title: "Motor 1 · 左前轮 (FL)", color: "#38bdf8"},
-    {id: 2, title: "Motor 2 · 右前轮 (FR)", color: "#34d399"},
-    {id: 3, title: "Motor 3 · 左后轮 (RL)", color: "#fbbf24"},
-    {id: 4, title: "Motor 4 · 右后轮 (RR)", color: "#f472b6"},
+    {id: 1, title: "Motor 1 · 左前轮 (FL)", color: "#eb6b75"},
+    {id: 2, title: "Motor 2 · 右前轮 (FR)", color: "#10b981"},
+    {id: 3, title: "Motor 3 · 左后轮 (RL)", color: "#f59e0b"},
+    {id: 4, title: "Motor 4 · 右后轮 (RR)", color: "#8b5cf6"},
 ];
 
 const PID_FIELDS = [
@@ -60,6 +60,22 @@ const state = {
         output_min: -50,
         output_max: 50,
     })),
+    deviceYawPid: {
+        kp: 0,
+        ki: 0,
+        kd: 0,
+        integrator_min: -5,
+        integrator_max: 5,
+        output_min: -5,
+        output_max: 5,
+    },
+    controllerRunning: true,
+    targetVelocity: {
+        vx: 0,
+        vy: 0,
+        yaw_rad: 0,
+    },
+    targetYawUnit: "deg", // "deg" | "rad"
     selectedOtaFile: null,
 };
 
@@ -73,11 +89,27 @@ const el = {
     connStatusText: document.getElementById("connStatusText"),
     deviceMetaText: document.getElementById("deviceMetaText"),
 
+    quickCtrlToggleBtn: document.getElementById("quickCtrlToggleBtn"),
+    quickCtrlToggleText: document.getElementById("quickCtrlToggleText"),
     quickBatteryVal: document.getElementById("quickBatteryVal"),
     quickLatencyVal: document.getElementById("quickLatencyVal"),
     quickRssiVal: document.getElementById("quickRssiVal"),
     pauseChartBtn: document.getElementById("pauseChartBtn"),
     clearChartBtn: document.getElementById("clearChartBtn"),
+
+    remoteControlBar: document.getElementById("remoteControlBar"),
+    ctrlStatePill: document.getElementById("ctrlStatePill"),
+    ctrlStateText: document.getElementById("ctrlStateText"),
+    activeTargetReadout: document.getElementById("activeTargetReadout"),
+    reloadControlBtn: document.getElementById("reloadControlBtn"),
+    toggleControllerBtn: document.getElementById("toggleControllerBtn"),
+    targetVxInput: document.getElementById("targetVxInput"),
+    targetVyInput: document.getElementById("targetVyInput"),
+    targetYawInput: document.getElementById("targetYawInput"),
+    targetYawUnitToggle: document.getElementById("targetYawUnitToggle"),
+    useCurrentYawBtn: document.getElementById("useCurrentYawBtn"),
+    applyTargetBtn: document.getElementById("applyTargetBtn"),
+    zeroSpeedBtn: document.getElementById("zeroSpeedBtn"),
 
     batterySpecSelect: document.getElementById("batterySpecSelect"),
     batteryVoltageText: document.getElementById("batteryVoltageText"),
@@ -113,6 +145,8 @@ const el = {
         pidPill: document.getElementById(`pidM${idx}Speed`),
     })),
 
+    pidYawVal: document.getElementById("pidYawVal"),
+    yawPidCardContainer: document.getElementById("yawPidCardContainer"),
     pidCardsContainer: document.getElementById("pidCardsContainer"),
     pidZeroOutputWarning: document.getElementById("pidZeroOutputWarning"),
     reloadPidBtn: document.getElementById("reloadPidBtn"),
@@ -160,10 +194,10 @@ const motorChart = new TimeSeriesChart(document.getElementById("motorChartCanvas
     unit: "RPS",
     minSpan: 2.0,
     series: [
-        {name: "M1(FL)", color: "#38bdf8"},
-        {name: "M2(FR)", color: "#34d399"},
-        {name: "M3(RL)", color: "#fbbf24"},
-        {name: "M4(RR)", color: "#f472b6"},
+        {name: "M1(FL)", color: "#eb6b75"},
+        {name: "M2(FR)", color: "#10b981"},
+        {name: "M3(RL)", color: "#f59e0b"},
+        {name: "M4(RR)", color: "#8b5cf6"},
     ],
 });
 
@@ -172,10 +206,10 @@ const pidLiveMotorChart = new TimeSeriesChart(document.getElementById("pidLiveMo
     unit: "RPS",
     minSpan: 2.0,
     series: [
-        {name: "M1", color: "#38bdf8"},
-        {name: "M2", color: "#34d399"},
-        {name: "M3", color: "#fbbf24"},
-        {name: "M4", color: "#f472b6"},
+        {name: "M1", color: "#eb6b75"},
+        {name: "M2", color: "#10b981"},
+        {name: "M3", color: "#f59e0b"},
+        {name: "M4", color: "#8b5cf6"},
     ],
 });
 
@@ -184,9 +218,9 @@ const accelChart = new TimeSeriesChart(document.getElementById("accelChartCanvas
     unit: "m/s²",
     minSpan: 4.0,
     series: [
-        {name: "AX", color: "#f87171"},
-        {name: "AY", color: "#34d399"},
-        {name: "AZ", color: "#60a5fa"},
+        {name: "AX", color: "#eb6b75"},
+        {name: "AY", color: "#10b981"},
+        {name: "AZ", color: "#3b82f6"},
     ],
 });
 
@@ -195,9 +229,9 @@ const gyroChart = new TimeSeriesChart(document.getElementById("gyroChartCanvas")
     unit: "rad/s",
     minSpan: 1.0,
     series: [
-        {name: "GX", color: "#f87171"},
-        {name: "GY", color: "#34d399"},
-        {name: "GZ", color: "#60a5fa"},
+        {name: "GX", color: "#eb6b75"},
+        {name: "GY", color: "#10b981"},
+        {name: "GZ", color: "#3b82f6"},
     ],
 });
 
@@ -206,9 +240,9 @@ const eulerChart = new TimeSeriesChart(document.getElementById("eulerChartCanvas
     unit: "°",
     minSpan: 20.0,
     series: [
-        {name: "Yaw", color: "#38bdf8"},
-        {name: "Pitch", color: "#34d399"},
-        {name: "Roll", color: "#fbbf24"},
+        {name: "Yaw", color: "#eb6b75"},
+        {name: "Pitch", color: "#10b981"},
+        {name: "Roll", color: "#f59e0b"},
     ],
 });
 
@@ -439,7 +473,12 @@ async function connectDevice() {
         state.connected = true;
         el.connectBtn.textContent = "断开连接";
         renderDeviceInfo(info);
-        await Promise.all([loadPidFromDevice(false), loadImuConfigFromDevice()]);
+        await Promise.all([
+            loadPidFromDevice(false),
+            loadImuConfigFromDevice(),
+            loadControlStateFromDevice(false),
+            loadTargetVelocityFromDevice(false),
+        ]);
         openTelemetryWebSocket();
         showToast(`已通过 WebSocket 连接到 ${info.project_name || "ESP32"} (${info.ip || state.baseUrl})`, "success");
     } catch (err) {
@@ -630,6 +669,13 @@ function renderAnimationFrame(now) {
             el.gxText.textContent = (t.gx * gyroFactor).toFixed(3);
             el.gyText.textContent = (t.gy * gyroFactor).toFixed(3);
             el.gzText.textContent = (t.gz * gyroFactor).toFixed(3);
+        } else if (state.activeTab === "pid") {
+            if (el.pidYawVal) {
+                el.pidYawVal.textContent =
+                    state.angleUnit === "deg"
+                        ? `${(t.yaw * RAD_TO_DEG).toFixed(2)}°`
+                        : `${t.yaw.toFixed(4)} rad`;
+            }
         }
     }
 
@@ -800,7 +846,322 @@ async function saveImuRotateAngle() {
     }
 }
 
+// ==================== Remote Controller State & Target Velocity ====================
+function renderControllerState() {
+    const running = state.controllerRunning;
+    if (el.quickCtrlToggleBtn) {
+        el.quickCtrlToggleBtn.classList.toggle("running", running);
+        el.quickCtrlToggleBtn.classList.toggle("paused", !running);
+    }
+    if (el.quickCtrlToggleText) {
+        el.quickCtrlToggleText.textContent = running ? "控制运行中 · 点击暂停" : "控制已暂停 · 点击恢复";
+    }
+    if (el.remoteControlBar) {
+        el.remoteControlBar.classList.toggle("paused", !running);
+    }
+    if (el.ctrlStatePill) {
+        el.ctrlStatePill.className = `ctrl-state-pill ${running ? "running" : "paused"}`;
+    }
+    if (el.ctrlStateText) {
+        el.ctrlStateText.textContent = running ? "控制器运行中" : "控制器已暂停";
+    }
+    if (el.toggleControllerBtn) {
+        el.toggleControllerBtn.textContent = running ? "暂停控制器" : "恢复控制器";
+        el.toggleControllerBtn.className = `btn btn-sm ${running ? "btn-warn" : "btn-success"}`;
+    }
+}
+
+function renderTargetVelocity(updateInputs = true) {
+    const {vx, vy, yaw_rad} = state.targetVelocity;
+    const yawDeg = yaw_rad * RAD_TO_DEG;
+    if (el.activeTargetReadout) {
+        el.activeTargetReadout.textContent =
+            `当前目标: Vx ${vx.toFixed(2)} m/s · Vy ${vy.toFixed(2)} m/s · Yaw ${yawDeg.toFixed(1)}° (${yaw_rad.toFixed(3)} rad)`;
+    }
+    if (updateInputs) {
+        el.targetVxInput.value = String(Number(vx.toFixed(4)));
+        el.targetVyInput.value = String(Number(vy.toFixed(4)));
+        const yawVal = state.targetYawUnit === "deg" ? Number(yawDeg.toFixed(2)) : Number(yaw_rad.toFixed(4));
+        el.targetYawInput.value = String(yawVal);
+    }
+}
+
+async function loadControlStateFromDevice(notify = false) {
+    if (state.demoMode) {
+        renderControllerState();
+        if (notify) showToast(`[演示] 控制器状态: ${state.controllerRunning ? "运行中" : "已暂停"}`, "info");
+        return;
+    }
+    if (!state.connected) {
+        if (notify) showToast("请先连接 ESP32 设备", "warn");
+        return;
+    }
+    try {
+        const res = await apiFetch("/api/control/state");
+        if (typeof res.running === "boolean") {
+            state.controllerRunning = res.running;
+            renderControllerState();
+            if (notify) showToast(`控制器当前状态: ${res.running ? "运行中" : "已暂停"}`, "info");
+        }
+    } catch (err) {
+        showToast(`读取控制器状态失败: ${err.message}`, "error");
+    }
+}
+
+async function setControllerRunning(nextRunning) {
+    if (state.demoMode) {
+        state.controllerRunning = nextRunning;
+        renderControllerState();
+        showToast(`[演示] 控制器已${nextRunning ? "恢复运行" : "暂停"}`, nextRunning ? "success" : "warn");
+        return;
+    }
+    if (!state.connected) {
+        showToast("请先连接 ESP32 设备", "warn");
+        return;
+    }
+
+    el.toggleControllerBtn.disabled = true;
+    el.quickCtrlToggleBtn.disabled = true;
+    try {
+        const res = await apiFetch("/api/control/state", {
+            method: "PUT",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({running: nextRunning}),
+        });
+        state.controllerRunning = typeof res.running === "boolean" ? res.running : nextRunning;
+        renderControllerState();
+        showToast(
+            state.controllerRunning ? "ControllerTask 已恢复运行" : "ControllerTask 已暂停（电机已停止输出）",
+            state.controllerRunning ? "success" : "warn"
+        );
+    } catch (err) {
+        showToast(`切换控制器状态失败: ${err.message}`, "error");
+    } finally {
+        el.toggleControllerBtn.disabled = false;
+        el.quickCtrlToggleBtn.disabled = false;
+    }
+}
+
+async function loadTargetVelocityFromDevice(notify = false) {
+    if (state.demoMode) {
+        renderTargetVelocity(true);
+        if (notify) showToast("[演示] 已刷新目标速度", "info");
+        return;
+    }
+    if (!state.connected) {
+        if (notify) showToast("请先连接 ESP32 设备", "warn");
+        return;
+    }
+    try {
+        const res = await apiFetch("/api/control/target");
+        state.targetVelocity = {
+            vx: Number(res.vx ?? 0),
+            vy: Number(res.vy ?? 0),
+            yaw_rad: Number(res.yaw_rad ?? 0),
+        };
+        renderTargetVelocity(true);
+        if (notify) showToast("已从固件读取当前目标速度", "success");
+    } catch (err) {
+        showToast(`读取目标速度失败: ${err.message}`, "error");
+    }
+}
+
+async function sendTargetVelocity(vx, vy, yawRad, toastLabel = null) {
+    if (state.demoMode) {
+        state.targetVelocity = {vx, vy, yaw_rad: yawRad};
+        renderTargetVelocity(true);
+        showToast(
+            toastLabel || `[演示] 目标速度已设: Vx=${vx.toFixed(2)}, Vy=${vy.toFixed(2)}, Yaw=${(yawRad * RAD_TO_DEG).toFixed(1)}°`,
+            "success"
+        );
+        return;
+    }
+    if (!state.connected) {
+        showToast("请先连接 ESP32 设备", "warn");
+        return;
+    }
+
+    el.applyTargetBtn.disabled = true;
+    el.zeroSpeedBtn.disabled = true;
+    try {
+        const res = await apiFetch("/api/control/target", {
+            method: "PUT",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({vx, vy, yaw_rad: yawRad}),
+        });
+        state.targetVelocity = {
+            vx: Number(res.vx ?? vx),
+            vy: Number(res.vy ?? vy),
+            yaw_rad: Number(res.yaw_rad ?? yawRad),
+        };
+        renderTargetVelocity(true);
+        showToast(
+            toastLabel || `目标速度已下发: Vx=${state.targetVelocity.vx.toFixed(2)}, Vy=${state.targetVelocity.vy.toFixed(2)}, Yaw=${(state.targetVelocity.yaw_rad * RAD_TO_DEG).toFixed(1)}°`,
+            "success"
+        );
+    } catch (err) {
+        showToast(`下发目标速度失败: ${err.message}`, "error");
+    } finally {
+        el.applyTargetBtn.disabled = false;
+        el.zeroSpeedBtn.disabled = false;
+    }
+}
+
+function applyTargetVelocityFromInputs() {
+    const vx = Number(el.targetVxInput.value);
+    const vy = Number(el.targetVyInput.value);
+    const rawYaw = Number(el.targetYawInput.value);
+    if (
+        el.targetVxInput.value.trim() === "" || !Number.isFinite(vx) ||
+        el.targetVyInput.value.trim() === "" || !Number.isFinite(vy) ||
+        el.targetYawInput.value.trim() === "" || !Number.isFinite(rawYaw)
+    ) {
+        showToast("请输入有效的 Vx / Vy / Yaw 数值", "error");
+        return;
+    }
+    const yawRad = state.targetYawUnit === "deg" ? (rawYaw * Math.PI) / 180 : rawYaw;
+    sendTargetVelocity(vx, vy, yawRad);
+}
+
 // ==================== PID Tuning Panel ====================
+function buildYawPidCardDom() {
+    const cfg = state.deviceYawPid;
+    const gainsHtml = PID_FIELDS.filter((f) => f.group === "gain")
+        .map(
+            (f) => `
+        <div class="field">
+          <label>${f.label} <span>${f.hint}</span></label>
+          <input type="number" step="any" data-yaw-key="${f.key}" value="${cfg[f.key]}" />
+        </div>`
+        )
+        .join("");
+
+    const limitsHtml = PID_FIELDS.filter((f) => f.group === "limit")
+        .map(
+            (f) => `
+        <div class="field">
+          <label>${f.label} <span>${f.hint}</span></label>
+          <input type="number" step="any" data-yaw-key="${f.key}" value="${cfg[f.key]}" />
+        </div>`
+        )
+        .join("");
+
+    el.yawPidCardContainer.innerHTML = `
+      <article class="card pid-yaw-card">
+        <div class="card-header">
+          <div>
+            <h2>Yaw 航向角 PID 控制器</h2>
+            <p class="card-desc">输入为航向角误差 (target_yaw_rad - yaw_rad)，输出为目标自转角速度 omega (rad/s)</p>
+          </div>
+          <span class="pid-synced-tag" id="pidTag-yaw">已同步</span>
+        </div>
+        <div class="pid-fields-grid">${gainsHtml}</div>
+        <div class="pid-limits-grid">${limitsHtml}</div>
+        <div class="pid-card-footer">
+          <button type="button" class="btn btn-sm btn-ghost" id="resetYawPidBtn">还原修改</button>
+          <button type="button" class="btn btn-sm btn-primary" id="saveYawPidBtn">保存 Yaw PID 并写入 NVS</button>
+        </div>
+      </article>
+    `;
+
+    el.yawPidCardContainer.addEventListener("input", (e) => {
+        if (e.target instanceof HTMLInputElement && e.target.dataset.yawKey) {
+            refreshYawDirtyBadge();
+        }
+    });
+
+    document.getElementById("resetYawPidBtn").addEventListener("click", () => {
+        applyYawPidToInputs(state.deviceYawPid);
+        refreshYawDirtyBadge();
+    });
+
+    document.getElementById("saveYawPidBtn").addEventListener("click", saveYawPid);
+}
+
+function readYawPidInputs() {
+    const result = {};
+    for (const f of PID_FIELDS) {
+        const input = el.yawPidCardContainer.querySelector(`input[data-yaw-key="${f.key}"]`);
+        const val = Number(input.value);
+        if (input.value.trim() === "" || !Number.isFinite(val)) {
+            throw new Error(`Yaw PID 的 ${f.label} 不是有效数值`);
+        }
+        result[f.key] = val;
+    }
+    if (result.integrator_min > result.integrator_max) {
+        throw new Error("Yaw PID: 积分下限不能大于积分上限");
+    }
+    if (result.output_min > result.output_max) {
+        throw new Error("Yaw PID: 输出下限不能大于输出上限");
+    }
+    return result;
+}
+
+function applyYawPidToInputs(cfg) {
+    for (const f of PID_FIELDS) {
+        const input = el.yawPidCardContainer.querySelector(`input[data-yaw-key="${f.key}"]`);
+        if (input && cfg[f.key] !== undefined) {
+            input.value = String(Number(cfg[f.key]));
+        }
+    }
+}
+
+function refreshYawDirtyBadge() {
+    const tag = document.getElementById("pidTag-yaw");
+    if (!tag) return;
+    let dirty = false;
+    for (const f of PID_FIELDS) {
+        const input = el.yawPidCardContainer.querySelector(`input[data-yaw-key="${f.key}"]`);
+        if (!input) continue;
+        if (Math.abs(Number(input.value) - Number(state.deviceYawPid[f.key])) > 1e-6) {
+            dirty = true;
+            break;
+        }
+    }
+    if (dirty) {
+        tag.className = "pid-dirty-tag";
+        tag.textContent = "未保存修改";
+    } else {
+        tag.className = "pid-synced-tag";
+        tag.textContent = "已持久化";
+    }
+}
+
+async function saveYawPid() {
+    let payload;
+    try {
+        payload = readYawPidInputs();
+    } catch (err) {
+        showToast(err.message, "error");
+        return;
+    }
+
+    if (state.demoMode) {
+        state.deviceYawPid = {...payload};
+        refreshYawDirtyBadge();
+        showToast("[演示] Yaw PID 参数已更新并模拟持久化", "success");
+        return;
+    }
+
+    if (!state.connected) {
+        showToast("请先连接 ESP32 设备后再保存参数", "warn");
+        return;
+    }
+
+    try {
+        await apiFetch("/api/pid/yaw", {
+            method: "PUT",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(payload),
+        });
+        state.deviceYawPid = {...payload};
+        refreshYawDirtyBadge();
+        showToast("Yaw 航向角 PID 已热生效并写入 NVS Flash", "success");
+    } catch (err) {
+        showToast(`保存 Yaw PID 失败: ${err.message}`, "error");
+    }
+}
+
 function buildPidCardsDom() {
     el.pidCardsContainer.innerHTML = "";
     for (let i = 0; i < MOTOR_NAMES.length; i++) {
@@ -948,6 +1309,8 @@ async function loadPidFromDevice(notify = true) {
             applyPidObjectToInputs(m, state.devicePid[m - 1]);
             refreshDirtyBadge(m);
         }
+        applyYawPidToInputs(state.deviceYawPid);
+        refreshYawDirtyBadge();
         updateZeroOutputAlert();
         if (notify) showToast("已读取模拟 PID 参数", "info");
         return;
@@ -975,8 +1338,21 @@ async function loadPidFromDevice(notify = true) {
                 applyPidObjectToInputs(m, state.devicePid[m - 1]);
                 refreshDirtyBadge(m);
             }
+            if (res.yaw && typeof res.yaw === "object") {
+                state.deviceYawPid = {
+                    kp: Number(res.yaw.kp ?? 0),
+                    ki: Number(res.yaw.ki ?? 0),
+                    kd: Number(res.yaw.kd ?? 0),
+                    integrator_min: Number(res.yaw.integrator_min ?? 0),
+                    integrator_max: Number(res.yaw.integrator_max ?? 0),
+                    output_min: Number(res.yaw.output_min ?? 0),
+                    output_max: Number(res.yaw.output_max ?? 0),
+                };
+                applyYawPidToInputs(state.deviceYawPid);
+                refreshYawDirtyBadge();
+            }
             updateZeroOutputAlert();
-            if (notify) showToast("已从 ESP32 NVS 读取最新四路 PID 参数", "success");
+            if (notify) showToast("已从 ESP32 NVS 读取最新电机与 Yaw PID 参数", "success");
         }
     } catch (err) {
         showToast(`读取 PID 参数失败: ${err.message}`, "error");
@@ -1020,10 +1396,12 @@ async function saveSingleMotorPid(motorId) {
 
 async function saveAllMotorPid() {
     const motors = [];
+    let yaw;
     try {
         for (let m = 1; m <= 4; m++) {
             motors.push(readMotorInputs(m));
         }
+        yaw = readYawPidInputs();
     } catch (err) {
         showToast(err.message, "error");
         return;
@@ -1031,8 +1409,10 @@ async function saveAllMotorPid() {
 
     if (state.demoMode) {
         state.devicePid = motors.map((x) => ({...x}));
+        state.deviceYawPid = {...yaw};
         for (let m = 1; m <= 4; m++) refreshDirtyBadge(m);
-        showToast("[演示] 全部四路电机 PID 参数已保存", "success");
+        refreshYawDirtyBadge();
+        showToast("[演示] 全部电机与 Yaw PID 参数已保存", "success");
         return;
     }
 
@@ -1045,11 +1425,13 @@ async function saveAllMotorPid() {
         await apiFetch("/api/pid", {
             method: "PUT",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({motors}),
+            body: JSON.stringify({motors, yaw}),
         });
         state.devicePid = motors.map((x) => ({...x}));
+        state.deviceYawPid = {...yaw};
         for (let m = 1; m <= 4; m++) refreshDirtyBadge(m);
-        showToast("四路 BDC 电机 PID 已全部生效并持久化至 NVS", "success");
+        refreshYawDirtyBadge();
+        showToast("四路 BDC 电机与 Yaw PID 已全部生效并持久化至 NVS", "success");
     } catch (err) {
         showToast(`批量保存失败: ${err.message}`, "error");
     }
@@ -1252,7 +1634,12 @@ function waitForRebootAndReconnect() {
                 const info = await apiFetch("/api/info", {}, 2000);
                 clearInterval(checkTimer);
                 renderDeviceInfo(info);
-                await Promise.all([loadPidFromDevice(false), loadImuConfigFromDevice()]);
+                await Promise.all([
+                    loadPidFromDevice(false),
+                    loadImuConfigFromDevice(),
+                    loadControlStateFromDevice(false),
+                    loadTargetVelocityFromDevice(false),
+                ]);
                 el.otaStageText.textContent = `已成功启动至新固件 (${info.running_partition} · ${info.version})`;
                 el.uploadOtaBtn.disabled = false;
                 openTelemetryWebSocket();
@@ -1297,6 +1684,9 @@ function bindUiEvents() {
             document.querySelectorAll(".tab-panel").forEach((p) => {
                 p.classList.toggle("active", p.id === `tab-${target}`);
             });
+            if (el.remoteControlBar) {
+                el.remoteControlBar.hidden = target === "ota";
+            }
             requestAnimationFrame(() => {
                 allCharts.forEach((c) => {
                     c.resize();
@@ -1452,6 +1842,55 @@ function bindUiEvents() {
         motorChart.setSeriesVisible(idx, active);
     });
 
+    // Remote controller run/pause & target velocity controls
+    el.quickCtrlToggleBtn.addEventListener("click", () => {
+        setControllerRunning(!state.controllerRunning);
+    });
+    el.toggleControllerBtn.addEventListener("click", () => {
+        setControllerRunning(!state.controllerRunning);
+    });
+    el.reloadControlBtn.addEventListener("click", () => {
+        loadControlStateFromDevice(false);
+        loadTargetVelocityFromDevice(true);
+    });
+    el.targetYawUnitToggle.addEventListener("click", (e) => {
+        const btn = e.target.closest(".seg-btn");
+        if (!btn || btn.dataset.unit === state.targetYawUnit) return;
+        const currentRaw = Number(el.targetYawInput.value);
+        const prevUnit = state.targetYawUnit;
+        state.targetYawUnit = btn.dataset.unit;
+        el.targetYawUnitToggle
+            .querySelectorAll(".seg-btn")
+            .forEach((b) => b.classList.toggle("active", b === btn));
+        if (Number.isFinite(currentRaw)) {
+            if (prevUnit === "deg" && state.targetYawUnit === "rad") {
+                el.targetYawInput.value = String(Number(((currentRaw * Math.PI) / 180).toFixed(4)));
+            } else if (prevUnit === "rad" && state.targetYawUnit === "deg") {
+                el.targetYawInput.value = String(Number((currentRaw * RAD_TO_DEG).toFixed(2)));
+            }
+        }
+    });
+    el.useCurrentYawBtn.addEventListener("click", () => {
+        if (!state.latestTelemetry) {
+            showToast("暂无实时 IMU Yaw 数据", "warn");
+            return;
+        }
+        const yawRad = state.latestTelemetry.yaw;
+        el.targetYawInput.value =
+            state.targetYawUnit === "deg"
+                ? String(Number((yawRad * RAD_TO_DEG).toFixed(2)))
+                : String(Number(yawRad.toFixed(4)));
+    });
+    el.applyTargetBtn.addEventListener("click", applyTargetVelocityFromInputs);
+    [el.targetVxInput, el.targetVyInput, el.targetYawInput].forEach((input) => {
+        input.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") applyTargetVelocityFromInputs();
+        });
+    });
+    el.zeroSpeedBtn.addEventListener("click", () => {
+        sendTargetVelocity(0, 0, state.targetVelocity.yaw_rad, "目标速度已归零 (Vx=0, Vy=0)");
+    });
+
     // PID toolbar actions
     el.reloadPidBtn.addEventListener("click", () => loadPidFromDevice(true));
 
@@ -1474,13 +1913,14 @@ function bindUiEvents() {
     el.exportPidBtn.addEventListener("click", () => {
         try {
             const motors = [1, 2, 3, 4].map((m) => readMotorInputs(m));
-            const blob = new Blob([JSON.stringify({exported_at: new Date().toISOString(), motors}, null, 2)], {
+            const yaw = readYawPidInputs();
+            const blob = new Blob([JSON.stringify({exported_at: new Date().toISOString(), motors, yaw}, null, 2)], {
                 type: "application/json",
             });
             const url = URL.createObjectURL(blob);
             const a = document.createElement("a");
             a.href = url;
-            a.download = "robot_bdc_pid_backup.json";
+            a.download = "robot_pid_backup.json";
             a.click();
             URL.revokeObjectURL(url);
         } catch (err) {
@@ -1500,6 +1940,10 @@ function bindUiEvents() {
             for (let m = 1; m <= 4; m++) {
                 applyPidObjectToInputs(m, parsed.motors[m - 1]);
                 refreshDirtyBadge(m);
+            }
+            if (parsed.yaw && typeof parsed.yaw === "object") {
+                applyYawPidToInputs(parsed.yaw);
+                refreshYawDirtyBadge();
             }
             updateZeroOutputAlert();
             showToast("已导入 JSON 参数至表单，请确认无误后点击保存写入固件", "info");
@@ -1544,9 +1988,15 @@ function bindUiEvents() {
 }
 
 function init() {
+    if (window.lucide && typeof window.lucide.createIcons === "function") {
+        window.lucide.createIcons();
+    }
     const savedHost = localStorage.getItem(STORAGE_HOST_KEY);
     el.espHostInput.value = savedHost || "192.168.4.1";
+    buildYawPidCardDom();
     buildPidCardsDom();
+    renderControllerState();
+    renderTargetVelocity(true);
     syncImuPresetHighlight(Number(el.imuRotateDegInput.value));
     updateZeroOutputAlert();
     bindUiEvents();

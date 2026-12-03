@@ -49,7 +49,7 @@ namespace robot::gy521
     class gy521: private Mahony
     {
     public:
-        gy521(const gy521_config_t& config);
+        explicit gy521(const gy521_config_t& config);
         gy521_data_t get_data();
         gy521_data_t peek_data();
         void reset_ahrs();

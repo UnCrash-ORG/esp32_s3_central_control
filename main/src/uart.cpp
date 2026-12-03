@@ -55,7 +55,7 @@ static void reply_ok(const uart_port_t uart_num)
 
 [[ noreturn ]] void tasks::uart_task(void* pvParameter)
 {
-    auto sharing_contents = static_cast<robot::sharing_contents*>(pvParameter);
+    auto sharing_contents = static_cast<robot::tasks::sharing_contents*>(pvParameter);
     // Setup UART buffered IO with event queue
     QueueHandle_t uart_queue = nullptr;
     // Install UART driver using an event queue here

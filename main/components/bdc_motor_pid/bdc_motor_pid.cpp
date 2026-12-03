@@ -141,6 +141,12 @@ void bdc_motor_pid::control_task(const float target_rps, const float pitch_rad)
     }
 }
 
+void bdc_motor_pid::stop()
+{
+    bdc_motor_coast(motor_handle);
+    now_rps = 0.0f;
+}
+
 void bdc_motor_pid::temporary_override_pid(const Config& config)
 {
     std::lock_guard lock(config_lock);

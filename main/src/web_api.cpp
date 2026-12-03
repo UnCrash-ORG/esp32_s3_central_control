@@ -6,7 +6,6 @@
 #include <atomic>
 #include <cctype>
 #include <cmath>
-#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -78,6 +77,7 @@ namespace
     std::atomic<bool> s_pending_reboot{false};
     std::atomic<bool> s_ws_work_queued{false};
     std::atomic<uint32_t> s_ws_interval_ms{WS_DEFAULT_INTERVAL_MS};
+    std::atomic<bool> s_controller_paused{false};
     char s_ip_addr_str[16] = "192.168.4.1";
     std::mutex s_pid_mutex;
 
@@ -225,6 +225,183 @@ namespace
             }
 
             // Skip non-matching value token
+            if (obj_sv[pos] == '"')
+            {
+                ++pos;
+                while (pos < obj_sv.size() && obj_sv[pos] != '"')
+                {
+                    if (obj_sv[pos] == '\\') ++pos;
+                    ++pos;
+                }
+                if (pos < obj_sv.size()) ++pos;
+            }
+            else if (obj_sv[pos] == '{' || obj_sv[pos] == '[')
+            {
+                const char open_ch = obj_sv[pos];
+                const char close_ch = (open_ch == '{') ? '}' : ']';
+                int depth = 0;
+                while (pos < obj_sv.size())
+                {
+                    if (obj_sv[pos] == open_ch) ++depth;
+                    else if (obj_sv[pos] == close_ch && --depth == 0)
+                    {
+                        ++pos;
+                        break;
+                    }
+                    ++pos;
+                }
+            }
+            else
+            {
+                while (pos < obj_sv.size() && obj_sv[pos] != ',' && obj_sv[pos] != '}')
+                {
+                    ++pos;
+                }
+            }
+        }
+        return false;
+    }
+
+    bool extract_json_bool(std::string_view obj_sv, std::string_view key, bool& out_val)
+    {
+        size_t pos = 0;
+        skip_ws(obj_sv, pos);
+        if (pos >= obj_sv.size() || obj_sv[pos] != '{') return false;
+        ++pos;
+
+        while (pos < obj_sv.size())
+        {
+            skip_ws(obj_sv, pos);
+            if (pos >= obj_sv.size() || obj_sv[pos] == '}') break;
+            if (obj_sv[pos] == ',')
+            {
+                ++pos;
+                continue;
+            }
+            if (obj_sv[pos] != '"') return false;
+            ++pos;
+
+            const size_t key_start = pos;
+            while (pos < obj_sv.size() && obj_sv[pos] != '"')
+            {
+                if (obj_sv[pos] == '\\') ++pos;
+                ++pos;
+            }
+            if (pos >= obj_sv.size()) return false;
+            const std::string_view current_key = obj_sv.substr(key_start, pos - key_start);
+            ++pos;
+
+            skip_ws(obj_sv, pos);
+            if (pos >= obj_sv.size() || obj_sv[pos] != ':') return false;
+            ++pos;
+            skip_ws(obj_sv, pos);
+            if (pos >= obj_sv.size()) return false;
+
+            if (current_key == key)
+            {
+                if (obj_sv.substr(pos).starts_with("true"))
+                {
+                    out_val = true;
+                    return true;
+                }
+                if (obj_sv.substr(pos).starts_with("false"))
+                {
+                    out_val = false;
+                    return true;
+                }
+                return false;
+            }
+
+            if (obj_sv[pos] == '"')
+            {
+                ++pos;
+                while (pos < obj_sv.size() && obj_sv[pos] != '"')
+                {
+                    if (obj_sv[pos] == '\\') ++pos;
+                    ++pos;
+                }
+                if (pos < obj_sv.size()) ++pos;
+            }
+            else if (obj_sv[pos] == '{' || obj_sv[pos] == '[')
+            {
+                const char open_ch = obj_sv[pos];
+                const char close_ch = (open_ch == '{') ? '}' : ']';
+                int depth = 0;
+                while (pos < obj_sv.size())
+                {
+                    if (obj_sv[pos] == open_ch) ++depth;
+                    else if (obj_sv[pos] == close_ch && --depth == 0)
+                    {
+                        ++pos;
+                        break;
+                    }
+                    ++pos;
+                }
+            }
+            else
+            {
+                while (pos < obj_sv.size() && obj_sv[pos] != ',' && obj_sv[pos] != '}')
+                {
+                    ++pos;
+                }
+            }
+        }
+        return false;
+    }
+
+    bool extract_json_object(std::string_view obj_sv, std::string_view key, std::string_view& out_obj)
+    {
+        size_t pos = 0;
+        skip_ws(obj_sv, pos);
+        if (pos >= obj_sv.size() || obj_sv[pos] != '{') return false;
+        ++pos;
+
+        while (pos < obj_sv.size())
+        {
+            skip_ws(obj_sv, pos);
+            if (pos >= obj_sv.size() || obj_sv[pos] == '}') break;
+            if (obj_sv[pos] == ',')
+            {
+                ++pos;
+                continue;
+            }
+            if (obj_sv[pos] != '"') return false;
+            ++pos;
+
+            const size_t key_start = pos;
+            while (pos < obj_sv.size() && obj_sv[pos] != '"')
+            {
+                if (obj_sv[pos] == '\\') ++pos;
+                ++pos;
+            }
+            if (pos >= obj_sv.size()) return false;
+            const std::string_view current_key = obj_sv.substr(key_start, pos - key_start);
+            ++pos;
+
+            skip_ws(obj_sv, pos);
+            if (pos >= obj_sv.size() || obj_sv[pos] != ':') return false;
+            ++pos;
+            skip_ws(obj_sv, pos);
+            if (pos >= obj_sv.size()) return false;
+
+            if (current_key == key)
+            {
+                if (obj_sv[pos] != '{') return false;
+                const size_t start = pos;
+                int depth = 0;
+                while (pos < obj_sv.size())
+                {
+                    if (obj_sv[pos] == '{') ++depth;
+                    else if (obj_sv[pos] == '}' && --depth == 0)
+                    {
+                        out_obj = obj_sv.substr(start, pos - start + 1);
+                        return true;
+                    }
+                    ++pos;
+                }
+                return false;
+            }
+
             if (obj_sv[pos] == '"')
             {
                 ++pos;
@@ -414,7 +591,7 @@ namespace
             ~QueueFlagReset() { s_ws_work_queued.store(false); }
         } reset_guard;
 
-        auto* ctx = static_cast<robot::sharing_contents*>(arg);
+        auto* ctx = static_cast<robot::tasks::sharing_contents*>(arg);
         httpd_handle_t server = s_httpd_server;
         if (ctx == nullptr || server == nullptr || s_ota_in_progress.load())
         {
@@ -513,7 +690,7 @@ namespace
     // GET /api/telemetry : Single-shot JSON snapshot (kept for manual CLI/REST inspection)
     esp_err_t get_telemetry_handler(httpd_req_t* req)
     {
-        auto* ctx = static_cast<robot::sharing_contents*>(req->user_ctx);
+        auto* ctx = static_cast<robot::tasks::sharing_contents*>(req->user_ctx);
         if (ctx == nullptr)
         {
             return send_json_error(req, "500 Internal Server Error", "Missing context");
@@ -553,10 +730,11 @@ namespace
         return send_json_response(req, "200 OK", json);
     }
 
-    // GET /api/pid : Read current persisted PID configs for all 4 BDC motors
+    // GET /api/pid : Read current persisted PID configs for all 4 BDC motors and Yaw controller
     esp_err_t get_pid_handler(httpd_req_t* req)
     {
         std::array<espp::Pid::Config, 4> configs{};
+        espp::Pid::Config yaw_cfg{};
         {
             std::lock_guard lock(s_pid_mutex);
             for (size_t i = 0; i < MOTOR_CONTROLLERS.size(); ++i)
@@ -566,9 +744,13 @@ namespace
                     return send_json_error(req, "500 Internal Server Error", "Failed to load PID from NVS");
                 }
             }
+            if (robot::pid_storage::load(robot::pid_storage::Controller::yaw, yaw_cfg) != ESP_OK)
+            {
+                return send_json_error(req, "500 Internal Server Error", "Failed to load Yaw PID from NVS");
+            }
         }
 
-        char json[1024]{};
+        char json[1280]{};
         int offset = std::snprintf(json, sizeof(json), R"({"ok":true,"motors":[)");
         for (size_t i = 0; i < configs.size(); ++i)
         {
@@ -588,14 +770,25 @@ namespace
                 safe_float(c.output_max)
             );
         }
-        std::snprintf(json + offset, sizeof(json) - static_cast<size_t>(offset), "]}");
+        std::snprintf(
+            json + offset,
+            sizeof(json) - static_cast<size_t>(offset),
+            R"(],"yaw":{"kp":%.6g,"ki":%.6g,"kd":%.6g,"integrator_min":%.6g,"integrator_max":%.6g,"output_min":%.6g,"output_max":%.6g}})",
+            safe_float(yaw_cfg.kp),
+            safe_float(yaw_cfg.ki),
+            safe_float(yaw_cfg.kd),
+            safe_float(yaw_cfg.integrator_min),
+            safe_float(yaw_cfg.integrator_max),
+            safe_float(yaw_cfg.output_min),
+            safe_float(yaw_cfg.output_max)
+        );
         return send_json_response(req, "200 OK", json);
     }
 
-    // PUT /api/pid/{1..4} : Update a single BDC motor's PID config and persist to NVS
+    // PUT /api/pid/{1..4|yaw} : Update a single BDC motor or Yaw PID config and persist to NVS
     esp_err_t put_single_pid_handler(httpd_req_t* req)
     {
-        auto* ctx = static_cast<robot::sharing_contents*>(req->user_ctx);
+        auto* ctx = static_cast<robot::tasks::sharing_contents*>(req->user_ctx);
         if (ctx == nullptr)
         {
             return send_json_error(req, "500 Internal Server Error", "Missing context");
@@ -603,16 +796,11 @@ namespace
 
         constexpr std::string_view prefix = "/api/pid/";
         const std::string_view uri(req->uri);
-        if (!uri.starts_with(prefix) || uri.size() != prefix.size() + 1)
+        if (!uri.starts_with(prefix))
         {
-            return send_json_error(req, "400 Bad Request", "Motor id must be 1..4");
+            return send_json_error(req, "400 Bad Request", "Invalid PID target");
         }
-        const char id_ch = uri[prefix.size()];
-        if (id_ch < '1' || id_ch > '4')
-        {
-            return send_json_error(req, "400 Bad Request", "Motor id must be 1..4");
-        }
-        const size_t motor_idx = static_cast<size_t>(id_ch - '1');
+        const std::string_view target = uri.substr(prefix.size());
 
         char body[512]{};
         size_t body_len = 0;
@@ -627,6 +815,43 @@ namespace
         {
             return send_json_error(req, "400 Bad Request", err_msg);
         }
+
+        if (target == "yaw")
+        {
+            {
+                std::lock_guard lock(s_pid_mutex);
+                const esp_err_t err = robot::pid_storage::save(robot::pid_storage::Controller::yaw, new_cfg);
+                if (err != ESP_OK)
+                {
+                    ESP_LOGE(TAG, "Failed to save Yaw PID to NVS: %s", esp_err_to_name(err));
+                    return send_json_error(req, "500 Internal Server Error", "Failed to persist Yaw PID to NVS");
+                }
+                {
+                    std::lock_guard yaw_lock(ctx->sharing_variables.yaw_pid_mutex);
+                    ctx->sharing_variables.yaw_pid_config = new_cfg;
+                }
+                ctx->sharing_variables.yaw_pid_dirty.store(true, std::memory_order_release);
+            }
+
+            ESP_LOGI(
+                TAG,
+                "Updated & persisted Yaw PID: kp=%.4f ki=%.4f kd=%.4f int=[%.2f,%.2f] out=[%.2f,%.2f]",
+                new_cfg.kp,
+                new_cfg.ki,
+                new_cfg.kd,
+                new_cfg.integrator_min,
+                new_cfg.integrator_max,
+                new_cfg.output_min,
+                new_cfg.output_max
+            );
+            return send_json_response(req, "200 OK", R"({"ok":true,"id":"yaw","persisted":true})");
+        }
+
+        if (target.size() != 1 || target[0] < '1' || target[0] > '4')
+        {
+            return send_json_error(req, "400 Bad Request", "PID target must be 1..4 or yaw");
+        }
+        const size_t motor_idx = static_cast<size_t>(target[0] - '1');
 
         {
             std::lock_guard lock(s_pid_mutex);
@@ -659,10 +884,10 @@ namespace
         return send_json_response(req, "200 OK", resp);
     }
 
-    // PUT /api/pid : Batch update all 4 BDC motors' PID configs and persist to NVS
+    // PUT /api/pid : Batch update all 4 BDC motors' PID configs (and optional Yaw PID) and persist to NVS
     esp_err_t put_all_pid_handler(httpd_req_t* req)
     {
-        auto* ctx = static_cast<robot::sharing_contents*>(req->user_ctx);
+        auto* ctx = static_cast<robot::tasks::sharing_contents*>(req->user_ctx);
         if (ctx == nullptr)
         {
             return send_json_error(req, "500 Internal Server Error", "Missing context");
@@ -718,6 +943,19 @@ namespace
             return send_json_error(req, "400 Bad Request", "Expected exactly 4 motor PID configs");
         }
 
+        bool has_yaw = false;
+        espp::Pid::Config new_yaw_cfg{};
+        std::string_view yaw_sv{};
+        if (extract_json_object(sv, "yaw", yaw_sv))
+        {
+            const char* yaw_err = nullptr;
+            if (!parse_pid_object(yaw_sv, new_yaw_cfg, yaw_err))
+            {
+                return send_json_error(req, "400 Bad Request", yaw_err);
+            }
+            has_yaw = true;
+        }
+
         {
             std::lock_guard lock(s_pid_mutex);
             for (size_t i = 0; i < 4; ++i)
@@ -731,16 +969,186 @@ namespace
                 }
                 ctx->devices.motors[i].temporary_override_pid(new_configs[i]);
             }
+            if (has_yaw)
+            {
+                const esp_err_t err = robot::pid_storage::save(robot::pid_storage::Controller::yaw, new_yaw_cfg);
+                if (err != ESP_OK)
+                {
+                    ESP_LOGE(TAG, "Failed to save Yaw PID to NVS: %s", esp_err_to_name(err));
+                    return send_json_error(req, "500 Internal Server Error", "Failed to persist Yaw PID to NVS");
+                }
+                {
+                    std::lock_guard yaw_lock(ctx->sharing_variables.yaw_pid_mutex);
+                    ctx->sharing_variables.yaw_pid_config = new_yaw_cfg;
+                }
+                ctx->sharing_variables.yaw_pid_dirty.store(true, std::memory_order_release);
+            }
         }
 
-        ESP_LOGI(TAG, "Updated & persisted all 4 BDC motor PID configs");
-        return send_json_response(req, "200 OK", R"({"ok":true,"count":4,"persisted":true})");
+        ESP_LOGI(TAG, "Updated & persisted all 4 BDC motor PID configs%s", has_yaw ? " + Yaw PID" : "");
+        return send_json_response(req, "200 OK",
+                                  has_yaw
+                                      ? R"({"ok":true,"count":5,"yaw":true,"persisted":true})"
+                                      : R"({"ok":true,"count":4,"yaw":false,"persisted":true})");
+    }
+
+    // GET /api/control/target : Read current target velocity (vx, vy, yaw_rad)
+    esp_err_t get_control_target_handler(httpd_req_t* req)
+    {
+        auto* ctx = static_cast<robot::tasks::sharing_contents*>(req->user_ctx);
+        if (ctx == nullptr)
+        {
+            return send_json_error(req, "500 Internal Server Error", "Missing context");
+        }
+
+        float vx = 0.0f;
+        float vy = 0.0f;
+        float yaw_rad = 0.0f;
+        {
+            std::lock_guard lock(ctx->sharing_variables.target_speed_mutex);
+            vx = safe_float(ctx->sharing_variables.target_vx_m);
+            vy = safe_float(ctx->sharing_variables.target_vy_m);
+            yaw_rad = safe_float(ctx->sharing_variables.target_yaw_rad);
+        }
+        const float yaw_deg = yaw_rad * (180.0f / std::numbers::pi_v<float>);
+
+        char resp[192]{};
+        std::snprintf(
+            resp,
+            sizeof(resp),
+            R"({"ok":true,"vx":%.4f,"vy":%.4f,"yaw_rad":%.6f,"yaw_deg":%.3f})",
+            vx,
+            vy,
+            yaw_rad,
+            yaw_deg
+        );
+        return send_json_response(req, "200 OK", resp);
+    }
+
+    // PUT /api/control/target : Remotely update target velocity (vx, vy, yaw_rad / yaw_deg)
+    esp_err_t put_control_target_handler(httpd_req_t* req)
+    {
+        auto* ctx = static_cast<robot::tasks::sharing_contents*>(req->user_ctx);
+        if (ctx == nullptr)
+        {
+            return send_json_error(req, "500 Internal Server Error", "Missing context");
+        }
+
+        char body[256]{};
+        size_t body_len = 0;
+        if (!read_request_body(req, body, sizeof(body), body_len))
+        {
+            return send_json_error(req, "400 Bad Request", "Invalid request body");
+        }
+
+        const std::string_view sv(body, body_len);
+        float req_vx = 0.0f;
+        float req_vy = 0.0f;
+        float req_yaw_rad = 0.0f;
+        float req_yaw_deg = 0.0f;
+
+        const bool has_vx = extract_json_float(sv, "vx", req_vx);
+        const bool has_vy = extract_json_float(sv, "vy", req_vy);
+        const bool has_yaw_rad = extract_json_float(sv, "yaw_rad", req_yaw_rad);
+        const bool has_yaw_deg = !has_yaw_rad && extract_json_float(sv, "yaw_deg", req_yaw_deg);
+        if (has_yaw_deg)
+        {
+            req_yaw_rad = req_yaw_deg * (std::numbers::pi_v<float> / 180.0f);
+        }
+
+        if (!has_vx && !has_vy && !has_yaw_rad && !has_yaw_deg)
+        {
+            return send_json_error(req, "400 Bad Request", "Expected at least one of vx, vy, yaw_rad, yaw_deg");
+        }
+
+        float cur_vx = 0.0f;
+        float cur_vy = 0.0f;
+        float cur_yaw_rad = 0.0f;
+        {
+            std::lock_guard lock(ctx->sharing_variables.target_speed_mutex);
+            if (has_vx) ctx->sharing_variables.target_vx_m = req_vx;
+            if (has_vy) ctx->sharing_variables.target_vy_m = req_vy;
+            if (has_yaw_rad || has_yaw_deg) ctx->sharing_variables.target_yaw_rad = req_yaw_rad;
+
+            cur_vx = safe_float(ctx->sharing_variables.target_vx_m);
+            cur_vy = safe_float(ctx->sharing_variables.target_vy_m);
+            cur_yaw_rad = safe_float(ctx->sharing_variables.target_yaw_rad);
+        }
+        const float cur_yaw_deg = cur_yaw_rad * (180.0f / std::numbers::pi_v<float>);
+
+        ESP_LOGI(TAG, "Target velocity updated: vx=%.3f m/s, vy=%.3f m/s, yaw=%.3f rad (%.1f deg)",
+                 cur_vx, cur_vy, cur_yaw_rad, cur_yaw_deg);
+
+        char resp[192]{};
+        std::snprintf(
+            resp,
+            sizeof(resp),
+            R"({"ok":true,"vx":%.4f,"vy":%.4f,"yaw_rad":%.6f,"yaw_deg":%.3f})",
+            cur_vx,
+            cur_vy,
+            cur_yaw_rad,
+            cur_yaw_deg
+        );
+        return send_json_response(req, "200 OK", resp);
+    }
+
+    // GET /api/control/state : Query whether ControllerTask is running or paused
+    esp_err_t get_control_state_handler(httpd_req_t* req)
+    {
+        const bool running = !s_controller_paused.load();
+        return send_json_response(req, "200 OK",
+                                  running ? R"({"ok":true,"running":true})" : R"({"ok":true,"running":false})");
+    }
+
+    // PUT /api/control/state : Pause or resume ControllerTask via controller_mutex
+    esp_err_t put_control_state_handler(httpd_req_t* req)
+    {
+        auto* ctx = static_cast<robot::tasks::sharing_contents*>(req->user_ctx);
+        if (ctx == nullptr)
+        {
+            return send_json_error(req, "500 Internal Server Error", "Missing context");
+        }
+
+        char body[128]{};
+        size_t body_len = 0;
+        if (!read_request_body(req, body, sizeof(body), body_len))
+        {
+            return send_json_error(req, "400 Bad Request", "Invalid request body");
+        }
+
+        bool want_running = true;
+        if (!extract_json_bool(std::string_view(body, body_len), "running", want_running))
+        {
+            return send_json_error(req, "400 Bad Request", "Expected boolean field 'running'");
+        }
+
+        const bool currently_paused = s_controller_paused.load();
+        if (!want_running && !currently_paused)
+        {
+            ctx->sharing_variables.controller_mutex.lock();
+            for (auto& motor : ctx->devices.motors)
+            {
+                motor.stop();
+            }
+            s_controller_paused.store(true);
+            ESP_LOGI(TAG, "ControllerTask PAUSED via Web API (motors coasted)");
+        }
+        else if (want_running && currently_paused)
+        {
+            s_controller_paused.store(false);
+            ctx->sharing_variables.controller_mutex.unlock();
+            ESP_LOGI(TAG, "ControllerTask RESUMED via Web API");
+        }
+
+        const bool now_running = !s_controller_paused.load();
+        return send_json_response(req, "200 OK",
+                                  now_running ? R"({"ok":true,"running":true})" : R"({"ok":true,"running":false})");
     }
 
     // GET /api/imu/config : Read current IMU mounting rotation angle (in radians and degrees)
     esp_err_t get_imu_config_handler(httpd_req_t* req)
     {
-        auto* ctx = static_cast<robot::sharing_contents*>(req->user_ctx);
+        auto* ctx = static_cast<robot::tasks::sharing_contents*>(req->user_ctx);
         if (ctx == nullptr)
         {
             return send_json_error(req, "500 Internal Server Error", "Missing context");
@@ -762,7 +1170,7 @@ namespace
     // PUT /api/imu/config : Update IMU mounting rotation angle, refresh trig cache, and persist to NVS
     esp_err_t put_imu_config_handler(httpd_req_t* req)
     {
-        auto* ctx = static_cast<robot::sharing_contents*>(req->user_ctx);
+        auto* ctx = static_cast<robot::tasks::sharing_contents*>(req->user_ctx);
         if (ctx == nullptr)
         {
             return send_json_error(req, "500 Internal Server Error", "Missing context");
@@ -824,7 +1232,7 @@ namespace
     // POST /api/imu/reset_ahrs : Zero out Mahony AHRS attitude quaternion and integral terms
     esp_err_t post_reset_ahrs_handler(httpd_req_t* req)
     {
-        auto* ctx = static_cast<robot::sharing_contents*>(req->user_ctx);
+        auto* ctx = static_cast<robot::tasks::sharing_contents*>(req->user_ctx);
         if (ctx == nullptr)
         {
             return send_json_error(req, "500 Internal Server Error", "Missing context");
@@ -837,7 +1245,7 @@ namespace
     // POST /api/imu/calibrate : Trigger non-blocking 300-sample level accelerometer & gyroscope bias calibration
     esp_err_t post_calibrate_imu_handler(httpd_req_t* req)
     {
-        auto* ctx = static_cast<robot::sharing_contents*>(req->user_ctx);
+        auto* ctx = static_cast<robot::tasks::sharing_contents*>(req->user_ctx);
         if (ctx == nullptr)
         {
             return send_json_error(req, "500 Internal Server Error", "Missing context");
@@ -847,15 +1255,15 @@ namespace
             return send_json_error(req, "409 Conflict", "IMU calibration already in progress");
         }
         ctx->devices.imu.start_calibration();
-        ESP_LOGI(TAG, "Started non-blocking 6-axis IMU calibration (%d samples)", robot::CORRECTION_SAMPLES);
+        ESP_LOGI(TAG, "Started non-blocking 6-axis IMU calibration (%d samples)", robot::gy521::CORRECTION_SAMPLES);
 
         char resp[128]{};
         std::snprintf(
             resp,
             sizeof(resp),
             R"({"ok":true,"samples":%d,"duration_ms":%d})",
-            robot::CORRECTION_SAMPLES,
-            robot::CORRECTION_SAMPLES * 10
+            robot::gy521::CORRECTION_SAMPLES,
+            robot::gy521::CORRECTION_SAMPLES * 10
         );
         return send_json_response(req, "200 OK", resp);
     }
@@ -1076,7 +1484,7 @@ bool robot::tasks::connect_wifi()
     config.task_priority = WEB_API_TASK_PRIORITY;
     config.core_id = 1; // Pin httpd to Core 1 so Core 0 stays dedicated to ControllerTask
     config.max_open_sockets = 7;
-    config.max_uri_handlers = 16;
+    config.max_uri_handlers = 24;
     config.lru_purge_enable = true;
     config.recv_wait_timeout = 10;
     config.send_wait_timeout = 5;
@@ -1099,7 +1507,7 @@ bool robot::tasks::connect_wifi()
         };
         ESP_ERROR_CHECK(httpd_register_uri_handler(server, &ws_route));
 
-        const std::array<httpd_uri_t, 10> rest_routes = {
+        const std::array<httpd_uri_t, 14> rest_routes = {
             {
                 {
                     .uri = "/api/info",
@@ -1129,6 +1537,30 @@ bool robot::tasks::connect_wifi()
                     .uri = "/api/pid/*",
                     .method = HTTP_PUT,
                     .handler = put_single_pid_handler,
+                    .user_ctx = sharing_context,
+                },
+                {
+                    .uri = "/api/control/target",
+                    .method = HTTP_GET,
+                    .handler = get_control_target_handler,
+                    .user_ctx = sharing_context,
+                },
+                {
+                    .uri = "/api/control/target",
+                    .method = HTTP_PUT,
+                    .handler = put_control_target_handler,
+                    .user_ctx = sharing_context,
+                },
+                {
+                    .uri = "/api/control/state",
+                    .method = HTTP_GET,
+                    .handler = get_control_state_handler,
+                    .user_ctx = sharing_context,
+                },
+                {
+                    .uri = "/api/control/state",
+                    .method = HTTP_PUT,
+                    .handler = put_control_state_handler,
                     .user_ctx = sharing_context,
                 },
                 {

@@ -35,9 +35,14 @@
 | `WS`        | `/ws`                 | 实时高速二进制遥测流（64B 小端紧凑结构体，支持 `10~50Hz` 动态调频与 `ping/pong` 延迟测量）              |
 | `GET`       | `/api/info`           | 查询固件工程名、版本、编译时间、当前运行分区、WiFi RSSI、剩余堆内存                                     |
 | `GET`       | `/api/telemetry`      | 单次 JSON 遥测快照（保留供命令行调试）                                                                  |
-| `GET`       | `/api/pid`            | 读取四个 BDC 电机在 NVS 中持久化的 PID 参数                                                             |
+| `GET`       | `/api/pid`            | 读取四个 BDC 电机与 Yaw 航向角控制器在 NVS 中持久化的 PID 参数                                          |
 | `PUT`       | `/api/pid/{1..4}`     | 热更新单个 BDC 电机 PID 参数并持久化写入 NVS                                                            |
-| `PUT`       | `/api/pid`            | 批量热更新全部四个 BDC 电机 PID 参数并持久化写入 NVS                                                    |
+| `PUT`       | `/api/pid/yaw`        | 热更新 Yaw 航向角 PID 参数并持久化写入 NVS                                                              |
+| `PUT`       | `/api/pid`            | 批量热更新全部四个 BDC 电机（及可选 Yaw）PID 参数并持久化写入 NVS                                       |
+| `GET`       | `/api/control/target` | 读取当前目标速度（`vx`、`vy`、`yaw_rad` / `yaw_deg`）                                                   |
+| `PUT`       | `/api/control/target` | 远程设置目标速度（`vx`、`vy`、`yaw_rad` / `yaw_deg`）                                                   |
+| `GET`       | `/api/control/state`  | 查询 `ControllerTask` 当前是否处于运行状态                                                              |
+| `PUT`       | `/api/control/state`  | 通过 `controller_mutex` 远程暂停或恢复 `ControllerTask`（暂停时自动停转电机）                           |
 | `GET`       | `/api/imu/config`     | 读取当前生效并持久化在 NVS 中的 IMU 安装旋转角（弧度与角度）                                            |
 | `PUT`       | `/api/imu/config`     | 修改 IMU 安装旋转角、刷新 `sin/cos` 缓存、归零 AHRS 并持久化写入 NVS                                    |
 | `POST`      | `/api/imu/reset_ahrs` | 重置 Mahony AHRS 四元数与积分项，将姿态/航向归零                                                        |

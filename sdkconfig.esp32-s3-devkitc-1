@@ -3793,6 +3793,15 @@ CONFIG_ESPP_LOGGER_ENABLE_CURSOR_COMMANDS=y
 # end of ESPP Logger
 
 #
+# cJSON
+#
+# default:
+CONFIG_CJSON_NESTING_LIMIT=1000
+# default:
+CONFIG_CJSON_CIRCULAR_LIMIT=10000
+# end of cJSON
+
+#
 # MPU6050 ESP-IDF Driver
 #
 # end of Component config

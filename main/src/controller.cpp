@@ -22,32 +22,49 @@ constexpr TickType_t FREQ_MS = pdMS_TO_TICKS(10);
 
     while (true)
     {
-        auto sharing_contents = static_cast<robot::sharing_contents*>(pvParameter); //NOLINT, because exactly I will modify these motors
-        const auto imu_data = sharing_contents->devices.imu.get_data();
-        const auto pitch = imu_data.pitch_rad;
+        const auto sharing_contents = static_cast<tasks::sharing_contents*>(pvParameter);
+        {
+            auto lock = std::lock_guard(sharing_contents->sharing_variables.controller_mutex);
 
-        //Entering CRITICAL
-        sharing_contents->sharing_variables.target_speed_mutex.lock();
-        const float target_vx = sharing_contents->sharing_variables.target_vx_m;
-        const float target_vy = sharing_contents->sharing_variables.target_vy_m;
-        const float target_yaw_rad = sharing_contents->sharing_variables.target_yaw_rad;
-        sharing_contents->sharing_variables.target_speed_mutex.unlock();
-        //Leaving CRITICAL
+            // Prevent catch-up spin after resuming from a long pause
+            const TickType_t now_tick = xTaskGetTickCount();
+            if (now_tick - xLastWakeTime > FREQ_MS * 2)
+            {
+                xLastWakeTime = now_tick;
+            }
 
-        //Calc the omega
-        const auto yaw_e = target_yaw_rad - imu_data.yaw_rad;
-        const auto target_omega_rad = yaw_controller.update(yaw_e);
+            // Apply updated Yaw PID parameters if modified via web API
+            if (sharing_contents->sharing_variables.yaw_pid_dirty.exchange(false, std::memory_order_acquire))
+            {
+                std::lock_guard yaw_lock(sharing_contents->sharing_variables.yaw_pid_mutex);
+                yaw_controller.set_config(sharing_contents->sharing_variables.yaw_pid_config);
+            }
 
-        const float v_fl_rps = (target_vx - target_vy - target_omega_rad * K) / PERIMETER_WHEEL_M;
-        const float v_fr_rps = (target_vx + target_vy + target_omega_rad * K) / PERIMETER_WHEEL_M;
-        const float v_rl_rps = (target_vx + target_vy - target_omega_rad * K) / PERIMETER_WHEEL_M;
-        const float v_rr_rps = (target_vx - target_vy + target_omega_rad * K) / PERIMETER_WHEEL_M;
+            const auto imu_data = sharing_contents->devices.imu.get_data();
+            const auto pitch = imu_data.pitch_rad;
 
-        sharing_contents->devices.motors[0].control_task(v_fl_rps, pitch);
-        sharing_contents->devices.motors[1].control_task(v_fr_rps, pitch);
-        sharing_contents->devices.motors[2].control_task(v_rl_rps, pitch);
-        sharing_contents->devices.motors[3].control_task(v_rr_rps, pitch);
+            //Entering CRITICAL
+            sharing_contents->sharing_variables.target_speed_mutex.lock();
+            const float target_vx = sharing_contents->sharing_variables.target_vx_m;
+            const float target_vy = sharing_contents->sharing_variables.target_vy_m;
+            const float target_yaw_rad = sharing_contents->sharing_variables.target_yaw_rad;
+            sharing_contents->sharing_variables.target_speed_mutex.unlock();
+            //Leaving CRITICAL
 
-        xTaskDelayUntil( &xLastWakeTime, FREQ_MS );
+            //Calc the omega
+            const auto yaw_e = target_yaw_rad - imu_data.yaw_rad;
+            const auto target_omega_rad = yaw_controller.update(yaw_e);
+
+            const float v_fl_rps = (target_vx - target_vy - target_omega_rad * K) / PERIMETER_WHEEL_M;
+            const float v_fr_rps = (target_vx + target_vy + target_omega_rad * K) / PERIMETER_WHEEL_M;
+            const float v_rl_rps = (target_vx + target_vy - target_omega_rad * K) / PERIMETER_WHEEL_M;
+            const float v_rr_rps = (target_vx - target_vy + target_omega_rad * K) / PERIMETER_WHEEL_M;
+
+            sharing_contents->devices.motors[0].control_task(v_fl_rps, pitch);
+            sharing_contents->devices.motors[1].control_task(v_fr_rps, pitch);
+            sharing_contents->devices.motors[2].control_task(v_rl_rps, pitch);
+            sharing_contents->devices.motors[3].control_task(v_rr_rps, pitch);
+        }
+        xTaskDelayUntil(&xLastWakeTime, FREQ_MS);
     }
 }

@@ -19,7 +19,7 @@ extern "C" void app_main()
     ESP_ERROR_CHECK(pid_storage::load_imu_rotation(imu_rotate_angle));
 
     // Initialize MPU6050
-    gy521 imu = gy521({
+    auto imu = gy521::gy521({
         .gy521_scl = pins::MPU6050_SCL,
         .gy521_sda = pins::MPU6050_SDA,
         .enable_interrupt = true,
@@ -29,7 +29,7 @@ extern "C" void app_main()
 
     //Initialize BDC
     std::array bdc_motors = {
-        bdc_motor_pid(
+        bdc_motor_pid::bdc_motor_pid(
             {
                 .mcpwm_group = 0,
                 .ticks_per_lap = 1540,
@@ -38,7 +38,7 @@ extern "C" void app_main()
                 .cnt_a = pins::ENC1_A_PIN,
                 .cnt_b = pins::ENC1_B_PIN,
             }, motor_pid_configs[0]),
-        bdc_motor_pid(
+        bdc_motor_pid::bdc_motor_pid(
             {
                 .mcpwm_group = 0,
                 .ticks_per_lap = 1540,
@@ -46,8 +46,9 @@ extern "C" void app_main()
                 .pwm_b = pins::MOTOR2_IN2_PIN,
                 .cnt_a = pins::ENC2_A_PIN,
                 .cnt_b = pins::ENC2_B_PIN,
+                .reverse = true,
             }, motor_pid_configs[1]),
-        bdc_motor_pid(
+        bdc_motor_pid::bdc_motor_pid(
             {
                 .mcpwm_group = 1,
                 .ticks_per_lap = 1540,
@@ -56,7 +57,7 @@ extern "C" void app_main()
                 .cnt_a = pins::ENC3_A_PIN,
                 .cnt_b = pins::ENC3_B_PIN,
             }, motor_pid_configs[2]),
-        bdc_motor_pid(
+        bdc_motor_pid::bdc_motor_pid(
             {
                 .mcpwm_group = 1,
                 .ticks_per_lap = 1540,
@@ -64,6 +65,7 @@ extern "C" void app_main()
                 .pwm_b = pins::MOTOR4_IN2_PIN,
                 .cnt_a = pins::ENC4_A_PIN,
                 .cnt_b = pins::ENC4_B_PIN,
+                .reverse = true,
             }, motor_pid_configs[3]),
     };
 
@@ -97,7 +99,7 @@ extern "C" void app_main()
     TaskHandle_t controller_task_handle = nullptr;
     TaskHandle_t uart_task_handle = nullptr;
     TaskHandle_t battery_voltage_task_handle = nullptr;
-    auto share_contents = sharing_contents{
+    auto share_contents = tasks::sharing_contents{
         .sharing_variables{},
         .devices = {
             .motors = bdc_motors,
@@ -110,27 +112,27 @@ extern "C" void app_main()
     xTaskCreatePinnedToCore(
         tasks::controller_task,
         "ControllerTask",
-        CONTROLLER_TASK_STACK_DEPTH,
+        tasks::CONTROLLER_TASK_STACK_DEPTH,
         &share_contents,
-        CONTROLLER_TASK_PRIORITY,
+        tasks::CONTROLLER_TASK_PRIORITY,
         &controller_task_handle,
         0
     );
     xTaskCreatePinnedToCore(
         tasks::uart_task,
         "UARTTask",
-        UART_TASK_STACK_DEPTH,
+        tasks::UART_TASK_STACK_DEPTH,
         &share_contents,
-        UART_TASK_PRIORITY,
+        tasks::UART_TASK_PRIORITY,
         &uart_task_handle,
         1
     );
     xTaskCreatePinnedToCore(
         tasks::battery_voltage_check,
         "BATTask",
-        BAT_TASK_STACK_DEPTH,
+        tasks::BAT_TASK_STACK_DEPTH,
         &share_contents,
-        BAT_TASK_PRIORITY,
+        tasks::BAT_TASK_PRIORITY,
         &battery_voltage_task_handle,
         1
     );
@@ -141,9 +143,9 @@ extern "C" void app_main()
         xTaskCreatePinnedToCore(
             tasks::web_api_task,
             "WebAPITask",
-            WEB_API_TASK_STACK_DEPTH,
+            tasks::WEB_API_TASK_STACK_DEPTH,
             &share_contents,
-            WEB_API_TASK_PRIORITY,
+            tasks::WEB_API_TASK_PRIORITY,
             &web_api_task_handle,
             1
         );

@@ -8,11 +8,10 @@
 #include "components/bdc_motor_pid/bdc_motor_pid.h"
 #include "components/gy521/gy521.h"
 #include "FastAccelStepper.h"
-#include "freertos/task.h"
 #include "iot_servo.h"
 #include "atomic"
 
-namespace robot
+namespace robot::tasks
 {
     constexpr int CONTROLLER_TASK_PRIORITY = configMAX_PRIORITIES - 1;
     constexpr int CONTROLLER_TASK_STACK_DEPTH = 8 * 1024;;
@@ -34,26 +33,27 @@ namespace robot
             float target_vy_m;
             float target_yaw_rad;
             std::atomic<float> battery_voltage_v;
-            std::mutex target_speed_mutex;
+            std::mutex target_speed_mutex; //Lock for modify target speed on web/uart
+            std::mutex controller_mutex; //Lock for pausing controller
         };
+
         struct devices
         {
-            std::array<bdc_motor_pid, 4>& motors;
+            std::array<bdc_motor_pid::bdc_motor_pid, 4>& motors;
             std::array<FastAccelStepper*, 2>& steppers;
             std::array<servo_handle_t, 4>& servos;
-            gy521& imu;
+            gy521::gy521& imu;
         };
+
         sharing_variables sharing_variables;
         devices devices;
     };
-    namespace tasks
-    {
-        [[ noreturn ]] void controller_task(void* pvParameter);
-        [[ noreturn ]] void uart_task(void* pvParameter);
-        [[ noreturn ]] void battery_voltage_check(void* pvParameters);
-        bool connect_wifi();
-        [[ noreturn ]] void web_api_task(void* pvParameter);
-    }
+
+    [[ noreturn ]] void controller_task(void* pvParameter);
+    [[ noreturn ]] void uart_task(void* pvParameter);
+    [[ noreturn ]] void battery_voltage_check(void* pvParameters);
+    bool connect_wifi();
+    [[ noreturn ]] void web_api_task(void* pvParameter);
 }
 
 #endif //ROBOT_MY_TASKS_H

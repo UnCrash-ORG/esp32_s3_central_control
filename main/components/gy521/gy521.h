@@ -13,7 +13,7 @@
 #include <atomic>
 #include "mutex"
 
-namespace robot
+namespace robot::gy521
 {
     constexpr int CORRECTION_SAMPLES = 300;
     constexpr int MIN_UPDATE_INTERVAL_US = 2000;
@@ -21,6 +21,8 @@ namespace robot
     constexpr float G = 9.80665f;
     constexpr float DEG_TO_RAD = std::numbers::pi_v<float> / 180.0f;
     constexpr int I2C_TRANS_QUEUE_LENGTH = 0;
+
+    constexpr long long MAX_CONTROLLER_PERIOS_US = 10 * 1000;
 
     struct gy521_data_t
     {
@@ -35,17 +37,18 @@ namespace robot
         float roll_rad;
     };
 
+    struct gy521_config_t
+    {
+        gpio_num_t gy521_scl;
+        gpio_num_t gy521_sda;
+        bool enable_interrupt = true;
+        float rotate_angle = 0;
+        bool reverse_z_axis = false;
+    };
+
     class gy521: private Mahony
     {
     public:
-        struct gy521_config_t //NOLINT
-        {
-            gpio_num_t gy521_scl;
-            gpio_num_t gy521_sda ;
-            bool enable_interrupt = true;
-            float rotate_angle = 0;
-            bool reverse_z_axis = false;
-        };
         gy521(const gy521_config_t& config);
         gy521_data_t get_data();
         gy521_data_t peek_data();

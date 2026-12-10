@@ -20,6 +20,8 @@ namespace robot::gy521
     constexpr uint32_t I2C_CLOCK_SPEED_HZ = 400000;
     constexpr float G = 9.80665f;
     constexpr float DEG_TO_RAD = std::numbers::pi_v<float> / 180.0f;
+    constexpr float DEFAULT_ACCEL_DEADZONE_MPS2 = 0.1f; // ~0.01 g
+    constexpr float DEFAULT_GYRO_DEADZONE_RAD = 0.01f;  // ~0.57 deg/s
     constexpr int I2C_TRANS_QUEUE_LENGTH = 0;
 
     constexpr long long MAX_CONTROLLER_PERIOS_US = 10 * 1000;
@@ -44,6 +46,8 @@ namespace robot::gy521
         bool enable_interrupt = true;
         float rotate_angle = 0;
         bool reverse_z_axis = false;
+        float accel_deadzone_mps2 = DEFAULT_ACCEL_DEADZONE_MPS2;
+        float gyro_deadzone_rad = DEFAULT_GYRO_DEADZONE_RAD;
     };
 
     class gy521: private Mahony
@@ -55,6 +59,9 @@ namespace robot::gy521
         void reset_ahrs();
         void set_rotate_angle(float rotate_angle_rad);
         float get_rotate_angle() const;
+        void set_deadzone(float accel_deadzone_mps2, float gyro_deadzone_rad);
+        float get_accel_deadzone() const;
+        float get_gyro_deadzone() const;
         void start_calibration();
         bool is_calibrating() const;
         void cal();
@@ -82,8 +89,11 @@ namespace robot::gy521
         std::mutex cache_lock;
 
         std::atomic<float> current_rotate_angle{0.0f};
+        std::atomic<float> accel_deadzone_g{0.0f};
+        std::atomic<float> gyro_deadzone_dps{0.0f};
         float angle_sin = 0.0f;
         float angle_cos = 1.0f;
+        static inline float apply_deadzone(float value, float threshold);
         inline mpu6050_accel_value_t transform(const mpu6050_accel_value_t& value) const;
         inline mpu6050_gyro_value_t transform(const mpu6050_gyro_value_t& value) const;
     };

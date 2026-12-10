@@ -4,6 +4,7 @@
 
 #include "gy521.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "esp_timer.h"
@@ -15,6 +16,8 @@ using namespace robot::gy521;
 gy521::gy521(const gy521_config_t& config)
     : config(config),
       current_rotate_angle(config.rotate_angle),
+      accel_deadzone_g(std::max(0.0f, config.accel_deadzone_mps2) / G),
+      gyro_deadzone_dps(std::max(0.0f, config.gyro_deadzone_rad) / DEG_TO_RAD),
       angle_sin(std::sin(config.rotate_angle)),
       angle_cos(std::cos(config.rotate_angle))
 {
@@ -109,6 +112,15 @@ gy521_data_t gy521::get_data()
         accel_value = transform(accel_value);
         gyro_value = transform(gyro_value);
 
+        const float accel_dz_g = accel_deadzone_g.load(std::memory_order_relaxed);
+        const float gyro_dz_dps = gyro_deadzone_dps.load(std::memory_order_relaxed);
+        accel_value.accel_x = apply_deadzone(accel_value.accel_x, accel_dz_g);
+        accel_value.accel_y = apply_deadzone(accel_value.accel_y, accel_dz_g);
+        accel_value.accel_z = apply_deadzone(accel_value.accel_z, accel_dz_g);
+        gyro_value.gyro_x = apply_deadzone(gyro_value.gyro_x, gyro_dz_dps);
+        gyro_value.gyro_y = apply_deadzone(gyro_value.gyro_y, gyro_dz_dps);
+        gyro_value.gyro_z = apply_deadzone(gyro_value.gyro_z, gyro_dz_dps);
+
         const uint64_t now_us = esp_timer_get_time();
         //Protect when first running
         if (unlikely(last_seen == 0))
@@ -196,6 +208,27 @@ float gy521::get_rotate_angle() const
     return current_rotate_angle.load();
 }
 
+void gy521::set_deadzone(const float accel_deadzone_mps2, const float gyro_deadzone_rad)
+{
+    auto lock = std::lock_guard(global_read_lock);
+    const float clamped_accel = std::max(0.0f, accel_deadzone_mps2);
+    const float clamped_gyro = std::max(0.0f, gyro_deadzone_rad);
+    config.accel_deadzone_mps2 = clamped_accel;
+    config.gyro_deadzone_rad = clamped_gyro;
+    accel_deadzone_g.store(clamped_accel / G, std::memory_order_relaxed);
+    gyro_deadzone_dps.store(clamped_gyro / DEG_TO_RAD, std::memory_order_relaxed);
+}
+
+float gy521::get_accel_deadzone() const
+{
+    return accel_deadzone_g.load(std::memory_order_relaxed) * G;
+}
+
+float gy521::get_gyro_deadzone() const
+{
+    return gyro_deadzone_dps.load(std::memory_order_relaxed) * DEG_TO_RAD;
+}
+
 void gy521::start_calibration()
 {
     auto lock = std::lock_guard(global_read_lock);
@@ -243,6 +276,11 @@ void gy521::cal()
     correction_gy = static_cast<float>(sum_gy / CORRECTION_SAMPLES);
     correction_gz = static_cast<float>(sum_gz / CORRECTION_SAMPLES);
     last_seen = esp_timer_get_time();
+}
+
+float gy521::apply_deadzone(const float value, const float threshold)
+{
+    return (threshold > 0.0f && std::fabs(value) < threshold) ? 0.0f : value;
 }
 
 mpu6050_accel_value_t gy521::transform(const mpu6050_accel_value_t& value) const

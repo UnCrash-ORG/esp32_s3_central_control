@@ -6,10 +6,12 @@
 #include "include/pid_storage.h"
 #include "mutex"
 #include "numbers"
+#include "components/Mecanum/mecanum.h"
+#include "tuple"
 
-constexpr float DIAMETER_WHEEL_M = 0.8;
-constexpr float PERIMETER_WHEEL_M = DIAMETER_WHEEL_M * std::numbers::pi_v<float>;
-constexpr float K = 1; //TODO: Wait to be measured
+constexpr float DIAMETER_WHEEL_M = 0.075;
+constexpr float H = 1; //TODO: Wait to be measured
+constexpr float W = 1; //TODO: Wait to be measured
 constexpr TickType_t FREQ_MS = pdMS_TO_TICKS(10);
 
 [[ noreturn ]] void robot::tasks::controller_task(void* pvParameter)
@@ -20,6 +22,7 @@ constexpr TickType_t FREQ_MS = pdMS_TO_TICKS(10);
 
     TickType_t xLastWakeTime = xTaskGetTickCount();
 
+    auto whl = Mecanum::mecanum(W, H, DIAMETER_WHEEL_M);
     while (true)
     {
         const auto sharing_contents = static_cast<tasks::sharing_contents*>(pvParameter);
@@ -52,14 +55,11 @@ constexpr TickType_t FREQ_MS = pdMS_TO_TICKS(10);
             //Leaving CRITICAL
 
             //Calc the omega
-            const auto yaw_e = target_yaw_rad - imu_data.yaw_rad;
+            const auto yaw_e = std::remainder(target_yaw_rad - imu_data.yaw_rad, std::numbers::pi_v<float> * 2);
             const auto target_omega_rad = yaw_controller.update(yaw_e);
 
-            const float v_fl_rps = (target_vx - target_vy - target_omega_rad * K) / PERIMETER_WHEEL_M;
-            const float v_fr_rps = (target_vx + target_vy + target_omega_rad * K) / PERIMETER_WHEEL_M;
-            const float v_rl_rps = (target_vx + target_vy - target_omega_rad * K) / PERIMETER_WHEEL_M;
-            const float v_rr_rps = (target_vx - target_vy + target_omega_rad * K) / PERIMETER_WHEEL_M;
-
+            auto [v_fl_rps, v_fr_rps, v_rl_rps, v_rr_rps] =
+                whl.calc(target_vx, target_vy, target_omega_rad);
             sharing_contents->devices.motors[0].control_task(v_fl_rps, pitch);
             sharing_contents->devices.motors[1].control_task(v_fr_rps, pitch);
             sharing_contents->devices.motors[2].control_task(v_rl_rps, pitch);

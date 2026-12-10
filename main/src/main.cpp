@@ -24,7 +24,7 @@ extern "C" void app_main()
         .gy521_sda = pins::MPU6050_SDA,
         .enable_interrupt = true,
         .rotate_angle = imu_rotate_angle,
-        .reverse_z_axis = true
+        .reverse_z_axis = false
     });
 
     //Initialize BDC
@@ -46,7 +46,7 @@ extern "C" void app_main()
                 .pwm_b = pins::MOTOR2_IN2_PIN,
                 .cnt_a = pins::ENC2_A_PIN,
                 .cnt_b = pins::ENC2_B_PIN,
-                .reverse = true,
+                .reverse = true
             }, motor_pid_configs[1]),
         bdc_motor_pid::bdc_motor_pid(
             {

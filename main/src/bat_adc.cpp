@@ -6,6 +6,7 @@
 #include "include/my_tasks.h"
 #include "include/pin_config.h"
 
+constexpr float DB_12 = 1 / 0.2511886;
 constexpr int BAT_CHK_PERIOD_MS = 1000;
 constexpr int BAT_CHK_SAMPLE_COUNT = 16;
 constexpr float VOLT_RATIO = (56.2f + 10.0f) / 10.0f;
@@ -42,14 +43,12 @@ constexpr float VOLT_RATIO = (56.2f + 10.0f) / 10.0f;
         int voltage_mv_sum = 0;
         for (int i = 0; i < BAT_CHK_SAMPLE_COUNT; ++i)
         {
-            int adc_raw = 0;
-            ESP_ERROR_CHECK(adc_oneshot_read(adc1_handle, pins::BAT_CHK_ADC, &adc_raw));
             int voltage_mv = 0;
-            ESP_ERROR_CHECK(adc_cali_raw_to_voltage(cali_handle, adc_raw, &voltage_mv));
+            ESP_ERROR_CHECK(adc_oneshot_get_calibrated_result(adc1_handle, cali_handle, pins::BAT_CHK_ADC, &voltage_mv));
             voltage_mv_sum += voltage_mv;
         }
         const float avg_voltage_mv = static_cast<float>(voltage_mv_sum) / static_cast<float>(BAT_CHK_SAMPLE_COUNT);
-        sharing_context->sharing_variables.battery_voltage_v = avg_voltage_mv / 1000.0f * VOLT_RATIO;
+        sharing_context->sharing_variables.battery_voltage_v = avg_voltage_mv * VOLT_RATIO * DB_12 / 1000.0f;
         vTaskDelay(pdMS_TO_TICKS(BAT_CHK_PERIOD_MS));
     }
 }

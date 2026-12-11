@@ -20,11 +20,12 @@ namespace robot::gy521
     constexpr uint32_t I2C_CLOCK_SPEED_HZ = 400000;
     constexpr float G = 9.80665f;
     constexpr float DEG_TO_RAD = std::numbers::pi_v<float> / 180.0f;
-    constexpr float DEFAULT_ACCEL_DEADZONE_MPS2 = 0.1f; // ~0.01 g
+    constexpr float DEFAULT_ACCEL_DEADZONE_MPS2 = 0.3f; // ~0.01 g
     constexpr float DEFAULT_GYRO_DEADZONE_RAD = 0.01f;  // ~0.57 deg/s
+    constexpr float ACCEL_GATE_TOLERANCE_G = 0.15f;     // Skip AHRS accel feedback when ||a|-1g| > tolerance
     constexpr int I2C_TRANS_QUEUE_LENGTH = 0;
 
-    constexpr long long MAX_CONTROLLER_PERIOS_US = 10 * 1000;
+    constexpr long long MAX_CONTROLLER_PERIOS_US = 50 * 1000;
 
     struct gy521_data_t
     {

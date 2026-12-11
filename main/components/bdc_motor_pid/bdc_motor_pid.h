@@ -21,7 +21,7 @@ namespace robot::bdc_motor_pid
     constexpr int PWM_FREQ_HZ = 200000;
     constexpr int MCPWM_RESOLUTION_HZ = 10000000;
     constexpr int MAX_GLITCH_NS = 1000;
-    constexpr long long MAX_CONTROLLER_PERIOS_US = 10 * 1000;
+    constexpr long long MAX_CONTROLLER_PERIOS_US = 50 * 1000;
 
     struct motor_config_t
     {

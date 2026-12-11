@@ -47,8 +47,8 @@ gy521::gy521(const gy521_config_t& config)
     ESP_ERROR_CHECK(mpu6050_create(i2c_handle, mpu_info, &mpu6050_handle));
     ESP_ERROR_CHECK(mpu6050_config(&mpu6050_handle, mpu_cfg));
 
-    //Set DLPF = 42 Hz
-    constexpr uint8_t dlpf_data[2] = {0x1A, 0x03};
+    //Set DLPF = 21 Hz to attenuate Mecanum wheel / motor vibration
+    constexpr uint8_t dlpf_data[2] = {0x1A, 0x04};
     i2c_master_transmit(mpu6050_handle.dev_handle, dlpf_data, sizeof(dlpf_data), 100);
     //Set output freq = 100 Hz
     constexpr uint8_t div_data[2] = {0x19, 0x09};
@@ -126,25 +126,33 @@ gy521_data_t gy521::get_data()
         if (unlikely(last_seen == 0))
         {
             last_seen = now_us;
-            return gy521_data_t{};
+            return peek_data();
         }
         //Protect when had been paused for a long time
         if (unlikely(now_us - last_seen > MAX_CONTROLLER_PERIOS_US))
         {
             last_seen = now_us;
-            return gy521_data_t{};
+            return peek_data();
         }
 
         const auto duration = static_cast<float>(now_us - last_seen) / 1e6f;
         last_seen = now_us;
 
+        // Gate accelerometer correction in Mahony AHRS when vibration or linear acceleration
+        // pulls |a| significantly away from 1g, preventing attitude spikes and yaw drift.
+        const float accel_norm_g = std::sqrt(
+            accel_value.accel_x * accel_value.accel_x +
+            accel_value.accel_y * accel_value.accel_y +
+            accel_value.accel_z * accel_value.accel_z);
+        const bool accel_valid_for_ahrs = std::fabs(accel_norm_g - 1.0f) <= ACCEL_GATE_TOLERANCE_G;
+
         updateIMU(
             gyro_value.gyro_x,
             gyro_value.gyro_y,
             gyro_value.gyro_z,
-            accel_value.accel_x * G,
-            accel_value.accel_y * G,
-            accel_value.accel_z * G,
+            accel_valid_for_ahrs ? accel_value.accel_x * G : 0.0f,
+            accel_valid_for_ahrs ? accel_value.accel_y * G : 0.0f,
+            accel_valid_for_ahrs ? accel_value.accel_z * G : 0.0f,
             duration);
         const auto data = gy521_data_t{
             .ax_m = accel_value.accel_x * G,

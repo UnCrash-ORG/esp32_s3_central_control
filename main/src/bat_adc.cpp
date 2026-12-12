@@ -7,7 +7,8 @@
 #include "include/pin_config.h"
 
 constexpr int BAT_CHK_PERIOD_MS = 1000;
-constexpr float VOLT_RATIO = (56.0f + 10.0f) / 10.0f;
+constexpr int BAT_CHK_SAMPLE_COUNT = 16;
+constexpr float VOLT_RATIO = (56.2f + 10.0f) / 10.0f;
 
 [[noreturn]] void robot::tasks::battery_voltage_check(void* pvParameters)
 {
@@ -22,7 +23,7 @@ constexpr float VOLT_RATIO = (56.0f + 10.0f) / 10.0f;
     ESP_ERROR_CHECK(adc_oneshot_new_unit(&init_config1, &adc1_handle));
     //Set ADC Channel
     constexpr adc_oneshot_chan_cfg_t config = {
-        .atten = ADC_ATTEN_DB_6,
+        .atten = ADC_ATTEN_DB_12,
         .bitwidth = ADC_BITWIDTH_DEFAULT,
     };
     ESP_ERROR_CHECK(adc_oneshot_config_channel(adc1_handle, pins::BAT_CHK_ADC, &config));
@@ -31,18 +32,22 @@ constexpr float VOLT_RATIO = (56.0f + 10.0f) / 10.0f;
     constexpr adc_cali_curve_fitting_config_t cali_config = {
         .unit_id = ADC_UNIT_1,
         .chan = pins::BAT_CHK_ADC,
-        .atten = ADC_ATTEN_DB_6,
+        .atten = ADC_ATTEN_DB_12,
         .bitwidth = ADC_BITWIDTH_DEFAULT,
     };
     ESP_ERROR_CHECK(adc_cali_create_scheme_curve_fitting(&cali_config, &cali_handle));
 
     while (true)
     {
-        int adc_raw;
-        ESP_ERROR_CHECK(adc_oneshot_read(adc1_handle, pins::BAT_CHK_ADC, &adc_raw));
-        int voltage_mv;
-        ESP_ERROR_CHECK(adc_cali_raw_to_voltage(cali_handle, adc_raw, &voltage_mv));
-        sharing_context->sharing_variables.battery_voltage_v = static_cast<float>(voltage_mv) / 1000.0f * VOLT_RATIO;
+        int voltage_mv_sum = 0;
+        for (int i = 0; i < BAT_CHK_SAMPLE_COUNT; ++i)
+        {
+            int voltage_mv = 0;
+            ESP_ERROR_CHECK(adc_oneshot_get_calibrated_result(adc1_handle, cali_handle, pins::BAT_CHK_ADC, &voltage_mv));
+            voltage_mv_sum += voltage_mv;
+        }
+        const float avg_voltage_mv = static_cast<float>(voltage_mv_sum) / static_cast<float>(BAT_CHK_SAMPLE_COUNT);
+        sharing_context->sharing_variables.battery_voltage_v = avg_voltage_mv * VOLT_RATIO / 1000.0f;
         vTaskDelay(pdMS_TO_TICKS(BAT_CHK_PERIOD_MS));
     }
 }

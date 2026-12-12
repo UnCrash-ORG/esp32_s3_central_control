@@ -54,12 +54,20 @@
 <!-- Navigation tab bar -->
 <nav class="tabbar">
     <div class="tabs">
-        <button class="tab active" data-tab="telemetry" type="button">实时遥测监控</button>
-        <button class="tab" data-tab="pid" type="button">BDC 电机 PID 调参</button>
-        <button class="tab" data-tab="ota" type="button">OTA 固件升级</button>
+        <button class="tab active" data-tab="telemetry" type="button"><i class="ui-icon" data-lucide="activity"></i>实时遥测监控
+        </button>
+        <button class="tab" data-tab="pid" type="button"><i class="ui-icon" data-lucide="sliders-horizontal"></i>PID 调参
+        </button>
+        <button class="tab" data-tab="ota" type="button"><i class="ui-icon" data-lucide="upload-cloud"></i>OTA 固件升级
+        </button>
     </div>
 
     <div class="telemetry-quickbar">
+        <button class="btn btn-sm ctrl-quick-btn running" id="quickCtrlToggleBtn"
+                title="远程暂停或恢复 ControllerTask（通过 controller_mutex）" type="button">
+            <span class="dot"></span>
+            <span id="quickCtrlToggleText">控制运行中 · 点击暂停</span>
+        </button>
         <div class="quick-metric" title="电池实时电压">
             <span class="qm-label">电池电压</span>
             <span class="qm-value" id="quickBatteryVal">--.-- V</span>
@@ -78,6 +86,59 @@
 </nav>
 
 <main class="container">
+    <!-- ==================== Global Remote Control Strip (Visible on Telemetry & PID Tabs) ==================== -->
+    <section class="card remote-control-bar" id="remoteControlBar">
+        <div class="remote-control-head">
+            <div class="remote-control-title">
+                <h2><i class="ui-icon" data-lucide="gamepad-2"></i>远程运动控制</h2>
+                <span class="ctrl-state-pill running" id="ctrlStatePill">
+                    <span class="dot"></span>
+                    <span id="ctrlStateText">控制器运行中</span>
+                </span>
+                <span class="muted-note" id="activeTargetReadout">当前目标: Vx 0.00 m/s · Vy 0.00 m/s · Yaw 0.0° (0.000 rad)</span>
+            </div>
+            <div class="remote-control-head-actions">
+                <button class="btn btn-sm btn-ghost" id="reloadControlBtn"
+                        title="从固件读取当前目标速度与控制器运行状态" type="button">读取状态
+                </button>
+                <button class="btn btn-sm btn-warn" id="toggleControllerBtn" type="button">暂停控制器</button>
+            </div>
+        </div>
+
+        <div class="target-controls-row">
+            <div class="target-input-group">
+                <label for="targetVxInput">目标 Vx <span>m/s</span></label>
+                <input id="targetVxInput" step="0.05" type="number" value="0"/>
+            </div>
+            <div class="target-input-group">
+                <label for="targetVyInput">目标 Vy <span>m/s</span></label>
+                <input id="targetVyInput" step="0.05" type="number" value="0"/>
+            </div>
+            <div class="target-input-group yaw-input-group">
+                <div class="target-yaw-label-row">
+                    <label for="targetYawInput">目标 Yaw</label>
+                    <div class="segmented mini" id="targetYawUnitToggle">
+                        <button class="seg-btn active" data-unit="deg" type="button">°</button>
+                        <button class="seg-btn" data-unit="rad" type="button">rad</button>
+                    </div>
+                </div>
+                <input id="targetYawInput" step="any" type="number" value="0"/>
+            </div>
+
+            <div class="target-actions">
+                <button class="btn btn-sm btn-ghost" id="useCurrentYawBtn" title="将当前 IMU 实时 Yaw 角填入目标 Yaw"
+                        type="button"><i class="ui-icon" data-lucide="compass"></i>设为当前 Yaw
+                </button>
+                <button class="btn btn-sm btn-primary" id="applyTargetBtn" type="button"><i class="ui-icon"
+                                                                                            data-lucide="send"></i>下发目标速度
+                </button>
+                <button class="btn btn-sm btn-danger" id="zeroSpeedBtn" title="立即将目标 Vx / Vy 清零（急停）"
+                        type="button"><i class="ui-icon" data-lucide="octagon-x"></i>速度归零
+                </button>
+            </div>
+        </div>
+    </section>
+
     <!-- ==================== Tab 1: Real-time Telemetry ==================== -->
     <section class="tab-panel active" id="tab-telemetry">
         <!-- Row 1: Battery + Attitude Horizon + 4x BDC Motor Speeds -->
@@ -85,7 +146,7 @@
             <!-- Battery status card -->
             <article class="card battery-card">
                 <div class="card-header">
-                    <h2>电池状态</h2>
+                    <h2><i class="ui-icon" data-lucide="battery-charging"></i>电池状态</h2>
                     <select class="mini-select" id="batterySpecSelect" title="选择锂电池串数用于估算电量百分比">
                         <option selected value="auto">自动识别串数</option>
                         <option value="2">2S (6.6V - 8.4V)</option>
@@ -115,7 +176,7 @@
             <!-- IMU Euler angles card (Yaw / Pitch / Roll) -->
             <article class="card attitude-card">
                 <div class="card-header">
-                    <h2>IMU 姿态角 (Yaw / Pitch / Roll)</h2>
+                    <h2><i class="ui-icon" data-lucide="compass"></i>IMU 姿态角 (Yaw / Pitch / Roll)</h2>
                     <div class="segmented" id="angleUnitToggle">
                         <button class="seg-btn active" data-unit="deg" type="button">角度 (°)</button>
                         <button class="seg-btn" data-unit="rad" type="button">弧度 (rad)</button>
@@ -123,7 +184,8 @@
                 </div>
 
                 <div class="attitude-body">
-                    <canvas height="160" id="attitudeCanvas" title="三维姿态地平仪示意" width="160"></canvas>
+                    <canvas height="216" id="attitudeCanvas"
+                            title="民航 PFD 风格姿态指示仪（含俯仰/横滚/航向刻度与角度显示）" width="216"></canvas>
                     <div class="euler-list">
                         <div class="euler-item">
                             <span class="axis-tag axis-yaw">YAW</span>
@@ -183,7 +245,7 @@
             <!-- 4-channel BDC motor speed overview card -->
             <article class="card motors-overview-card">
                 <div class="card-header">
-                    <h2>BDC 电机实时转速</h2>
+                    <h2><i class="ui-icon" data-lucide="gauge"></i>BDC 电机实时转速</h2>
                     <div class="segmented" id="speedUnitToggle">
                         <button class="seg-btn active" data-unit="rps" type="button">RPS (转/秒)</button>
                         <button class="seg-btn" data-unit="rpm" type="button">RPM (转/分)</button>
@@ -246,18 +308,18 @@
                     <p class="card-desc">实时观测四轮转速响应曲线（点击图例可单独显示/隐藏某一路电机）</p>
                 </div>
                 <div class="series-toggles" id="motorChartToggles">
-                    <button class="chip active" data-series="0" type="button"><i style="background:#38bdf8"></i>M1 左前
+                    <button class="chip active" data-series="0" type="button"><i style="background:#eb6b75"></i>M1 左前
                     </button>
-                    <button class="chip active" data-series="1" type="button"><i style="background:#34d399"></i>M2 右前
+                    <button class="chip active" data-series="1" type="button"><i style="background:#10b981"></i>M2 右前
                     </button>
-                    <button class="chip active" data-series="2" type="button"><i style="background:#fbbf24"></i>M3 左后
+                    <button class="chip active" data-series="2" type="button"><i style="background:#f59e0b"></i>M3 左后
                     </button>
-                    <button class="chip active" data-series="3" type="button"><i style="background:#f472b6"></i>M4 右后
+                    <button class="chip active" data-series="3" type="button"><i style="background:#8b5cf6"></i>M4 右后
                     </button>
                 </div>
             </div>
             <div class="canvas-wrap tall">
-                <canvas id="motorChartCanvas"></canvas>
+                <div class="echart-host" id="motorChartCanvas"></div>
             </div>
         </article>
 
@@ -274,7 +336,7 @@
                     </div>
                 </div>
                 <div class="canvas-wrap">
-                    <canvas id="accelChartCanvas"></canvas>
+                    <div class="echart-host" id="accelChartCanvas"></div>
                 </div>
             </article>
 
@@ -295,7 +357,7 @@
                     </div>
                 </div>
                 <div class="canvas-wrap">
-                    <canvas id="gyroChartCanvas"></canvas>
+                    <div class="echart-host" id="gyroChartCanvas"></div>
                 </div>
             </article>
         </div>
@@ -307,7 +369,7 @@
                 <span class="muted-note">随上方角度/弧度单位同步切换</span>
             </div>
             <div class="canvas-wrap">
-                <canvas id="eulerChartCanvas"></canvas>
+                <div class="echart-host" id="eulerChartCanvas"></div>
             </div>
         </article>
     </section>
@@ -316,22 +378,23 @@
     <section class="tab-panel" id="tab-pid">
         <div class="pid-toolbar card">
             <div class="pid-toolbar-left">
-                <h2>四路 BDC 电机 PID 参数配置（NVS 掉电持久化）</h2>
+                <h2>BDC 电机与 Yaw 航向角 PID 参数配置（NVS 掉电持久化）</h2>
                 <p class="card-desc">
-                    修改并点击保存后，固件立即热更新对应电机的闭环控制器并写入 ESP32 NVS 分区，重启后自动生效。
+                    修改并点击保存后，固件立即热更新对应闭环控制器（四路 BDC 电机及 Yaw 航向角 PID）并写入 ESP32 NVS
+                    分区，重启后自动生效。
                 </p>
             </div>
             <div class="pid-toolbar-actions">
                 <button class="btn btn-ghost" id="reloadPidBtn" type="button">从固件读取</button>
                 <button class="btn btn-ghost" id="syncM1ToAllBtn" title="将 M1 的输入值一键填充至 M2/M3/M4"
-                        type="button">复制 M1 到全部
+                        type="button">复制 M1 到全部电机
                 </button>
                 <button class="btn btn-ghost" id="exportPidBtn" type="button">导出备份</button>
                 <label class="btn btn-ghost file-btn">
                     导入 JSON
                     <input accept=".json,application/json" hidden id="importPidInput" type="file"/>
                 </label>
-                <button class="btn btn-primary" id="saveAllPidBtn" type="button">保存全部四路并持久化</button>
+                <button class="btn btn-primary" id="saveAllPidBtn" type="button">保存全部并持久化</button>
             </div>
         </div>
 
@@ -349,20 +412,26 @@
                     <h2>实时电机转速监控（调参对照视图）</h2>
                 </div>
                 <div class="xyz-readouts">
-                    <span class="xyz-pill" style="border-color:#38bdf8">M1 <strong
+                    <span class="xyz-pill" style="border-color:#ec4899">YAW <strong
+                            id="pidYawVal">0.00°</strong></span>
+                    <span class="xyz-pill" style="border-color:#eb6b75">M1 <strong
                             id="pidM1Speed">0.00 RPS</strong></span>
-                    <span class="xyz-pill" style="border-color:#34d399">M2 <strong
+                    <span class="xyz-pill" style="border-color:#10b981">M2 <strong
                             id="pidM2Speed">0.00 RPS</strong></span>
-                    <span class="xyz-pill" style="border-color:#fbbf24">M3 <strong
+                    <span class="xyz-pill" style="border-color:#f59e0b">M3 <strong
                             id="pidM3Speed">0.00 RPS</strong></span>
-                    <span class="xyz-pill" style="border-color:#f472b6">M4 <strong
+                    <span class="xyz-pill" style="border-color:#8b5cf6">M4 <strong
                             id="pidM4Speed">0.00 RPS</strong></span>
                 </div>
             </div>
             <div class="canvas-wrap">
-                <canvas id="pidLiveMotorCanvas"></canvas>
+                <div class="echart-host" id="pidLiveMotorCanvas"></div>
             </div>
         </article>
+
+        <div id="yawPidCardContainer">
+            <!-- Dynamically populated Yaw PID card by app.js -->
+        </div>
 
         <div class="pid-cards-grid" id="pidCardsContainer">
             <!-- Dynamically populated M1..M4 PID cards by app.js -->
@@ -431,7 +500,8 @@
                 <label class="dropzone" id="otaDropZone">
                     <input accept=".bin,application/octet-stream" hidden id="otaFileInput" type="file"/>
                     <div class="dropzone-content">
-                        <div class="dropzone-icon">⬆</div>
+                        <div class="dropzone-icon"><i data-lucide="upload-cloud" style="width:36px;height:36px"></i>
+                        </div>
                         <p id="otaFileTitle">点击选择或拖拽 <code>.bin</code> 固件文件到此处</p>
                         <small id="otaFileSubtitle">前端将在上传前自动校验 ESP32 App 镜像头 (0xE9 /
                             esp_app_desc)</small>
@@ -473,6 +543,8 @@
 <!-- Floating toast notification container -->
 <div class="toast-container" id="toastContainer"></div>
 
+<script src="./node_modules/echarts/dist/echarts.min.js"></script>
+<script src="./node_modules/lucide/dist/umd/lucide.min.js"></script>
 <script src="./app.js" type="module"></script>
 </body>
 </html>

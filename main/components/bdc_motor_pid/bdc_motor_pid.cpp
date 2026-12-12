@@ -7,9 +7,8 @@
 #include "bdc_motor.h"
 #include "esp_timer.h"
 #include "cmath"
-#include "numbers"
 
-using namespace robot;
+using namespace robot::bdc_motor_pid;
 
 
 bdc_motor_pid::bdc_motor_pid(
@@ -100,12 +99,25 @@ void bdc_motor_pid::control_task(const float target_rps, const float pitch_rad)
     ESP_ERROR_CHECK(pcnt_unit_clear_count(pcnt_unit_handle));
 
     //Calc last rps
+    const auto now_time = esp_timer_get_time();
+
+    //Protect when first run
     if (unlikely(last_seen == 0))
     {
-        last_seen = esp_timer_get_time();
+        last_seen = now_time;
         return;
     }
-    const auto now_time = esp_timer_get_time();
+    //Protect when had benn paused for a long time
+    if (unlikely(now_time - last_seen > MAX_CONTROLLER_PERIOS_US))
+    {
+        last_seen = now_time;
+        return;
+    }
+
+    if (motor_config.reverse)
+    {
+        ticks = -ticks;
+    }
     const auto now_ticks_per_sec = static_cast<float>(ticks) / (static_cast<float>(now_time - last_seen) / 1e6f);
     now_rps = now_ticks_per_sec / static_cast<float>(motor_config.ticks_per_lap);
 
@@ -113,19 +125,26 @@ void bdc_motor_pid::control_task(const float target_rps, const float pitch_rad)
 
     //Apply next rpm
     config_lock.lock();
-    if (const auto next_speed = update(target_rps - now_rps) +
-        kg * std::sin(pitch_rad); next_speed > 0)
+    const auto next_speed = update(target_rps - now_rps) + kg * std::sin(pitch_rad);
+    config_lock.unlock();
+
+    const auto drive_speed = motor_config.reverse ? -next_speed : next_speed;
+    if (drive_speed > 0)
     {
-        config_lock.unlock();
         bdc_motor_forward(motor_handle);
-        bdc_motor_set_speed(motor_handle, std::abs(std::lround(next_speed)));
+        bdc_motor_set_speed(motor_handle, std::abs(std::lround(drive_speed)));
     }
     else
     {
-        config_lock.unlock();
         bdc_motor_reverse(motor_handle);
-        bdc_motor_set_speed(motor_handle, std::abs(std::lround(next_speed)));
+        bdc_motor_set_speed(motor_handle, std::abs(std::lround(drive_speed)));
     }
+}
+
+void bdc_motor_pid::stop()
+{
+    bdc_motor_coast(motor_handle);
+    now_rps = 0.0f;
 }
 
 void bdc_motor_pid::temporary_override_pid(const Config& config)

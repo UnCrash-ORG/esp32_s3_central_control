@@ -7,5 +7,9 @@
   "scripts": {
     "start": "node ./server.mjs",
     "dev": "node ./server.mjs"
+  },
+  "dependencies": {
+    "echarts": "^6.1.0",
+    "lucide": "^1.87.0"
   }
 }

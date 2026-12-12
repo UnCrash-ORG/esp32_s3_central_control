@@ -2,8 +2,8 @@
 
 #include <array>
 #include <numbers>
-#include "nvs.h"
 #include "nvs_flash.h"
+#include "nvs_handle.hpp"
 
 namespace robot::pid_storage
 {
@@ -16,6 +16,7 @@ namespace robot::pid_storage
             float output_min, output_max;
         };
 
+        constexpr const char* NVS_NAMESPACE = "pid";
         constexpr std::array keys = {"motor1", "motor2", "motor3", "motor4", "yaw"};
         constexpr const char* IMU_ROTATE_KEY = "imu_rot_rad";
         constexpr float DEFAULT_IMU_ROTATE_RAD = std::numbers::pi_v<float> / 2.0f;
@@ -29,6 +30,16 @@ namespace robot::pid_storage
             {0, 0, 0, 0, 0, 0, 0}, // Motor 4
             {0, 0, 0, 0, 0, 0, 0}, // Yaw
         }};
+
+        template <typename T>
+        esp_err_t read_blob(nvs::NVSHandle& handle, const char* key, T& out)
+        {
+            size_t size = 0;
+            esp_err_t err = handle.get_item_size(nvs::ItemType::BLOB, key, size);
+            if (err != ESP_OK) return err;
+            if (size != sizeof(T)) return ESP_ERR_NVS_INVALID_LENGTH;
+            return handle.get_blob(key, &out, sizeof(T));
+        }
     }
 
     esp_err_t initialize()
@@ -42,31 +53,28 @@ namespace robot::pid_storage
         }
         if (err != ESP_OK) return err;
 
-        nvs_handle_t handle;
-        err = nvs_open("pid", NVS_READWRITE, &handle);
+        const auto handle = nvs::open_nvs_handle(NVS_NAMESPACE, NVS_READWRITE, &err);
         if (err != ESP_OK) return err;
 
-        for (size_t i = 0; i < keys.size() && err == ESP_OK; ++i)
+        for (size_t i = 0; i < keys.size(); ++i)
         {
             size_t size = 0;
-            err = nvs_get_blob(handle, keys[i], nullptr, &size);
+            err = handle->get_item_size(nvs::ItemType::BLOB, keys[i], size);
             if (err == ESP_ERR_NVS_NOT_FOUND)
-                err = nvs_set_blob(handle, keys[i], &defaults[i], sizeof(Values));
+                err = handle->set_blob(keys[i], &defaults[i], sizeof(Values));
             else if (err == ESP_OK && size != sizeof(Values))
                 err = ESP_ERR_NVS_INVALID_LENGTH;
+
+            if (err != ESP_OK) return err;
         }
-        if (err == ESP_OK)
-        {
-            size_t rot_size = 0;
-            err = nvs_get_blob(handle, IMU_ROTATE_KEY, nullptr, &rot_size);
-            if (err == ESP_ERR_NVS_NOT_FOUND)
-                err = nvs_set_blob(handle, IMU_ROTATE_KEY, &DEFAULT_IMU_ROTATE_RAD, sizeof(float));
-            else if (err == ESP_OK && rot_size != sizeof(float))
-                err = nvs_set_blob(handle, IMU_ROTATE_KEY, &DEFAULT_IMU_ROTATE_RAD, sizeof(float));
-        }
-        if (err == ESP_OK) err = nvs_commit(handle);
-        nvs_close(handle);
-        return err;
+
+        size_t rot_size = 0;
+        err = handle->get_item_size(nvs::ItemType::BLOB, IMU_ROTATE_KEY, rot_size);
+        if (err == ESP_ERR_NVS_NOT_FOUND || (err == ESP_OK && rot_size != sizeof(float)))
+            err = handle->set_blob(IMU_ROTATE_KEY, &DEFAULT_IMU_ROTATE_RAD, sizeof(float));
+        if (err != ESP_OK) return err;
+
+        return handle->commit();
     }
 
     esp_err_t load(const Controller controller, espp::Pid::Config& config)
@@ -74,16 +82,13 @@ namespace robot::pid_storage
         const auto index = static_cast<size_t>(controller);
         if (index >= keys.size()) return ESP_ERR_INVALID_ARG;
 
-        nvs_handle_t handle;
-        esp_err_t err = nvs_open("pid", NVS_READONLY, &handle);
+        esp_err_t err = ESP_OK;
+        const auto handle = nvs::open_nvs_handle(NVS_NAMESPACE, NVS_READONLY, &err);
         if (err != ESP_OK) return err;
 
         Values values{};
-        size_t size = sizeof(values);
-        err = nvs_get_blob(handle, keys[index], &values, &size);
-        nvs_close(handle);
+        err = read_blob(*handle, keys[index], values);
         if (err != ESP_OK) return err;
-        if (size != sizeof(values)) return ESP_ERR_NVS_INVALID_LENGTH;
 
         config.kp = values.kp;
         config.ki = values.ki;
@@ -100,8 +105,8 @@ namespace robot::pid_storage
         const auto index = static_cast<size_t>(controller);
         if (index >= keys.size()) return ESP_ERR_INVALID_ARG;
 
-        nvs_handle_t handle;
-        esp_err_t err = nvs_open("pid", NVS_READWRITE, &handle);
+        esp_err_t err = ESP_OK;
+        const auto handle = nvs::open_nvs_handle(NVS_NAMESPACE, NVS_READWRITE, &err);
         if (err != ESP_OK) return err;
 
         const Values values{
@@ -113,24 +118,20 @@ namespace robot::pid_storage
             .output_min = config.output_min,
             .output_max = config.output_max,
         };
-        err = nvs_set_blob(handle, keys[index], &values, sizeof(values));
-        if (err == ESP_OK) err = nvs_commit(handle);
-        nvs_close(handle);
-        return err;
+        err = handle->set_blob(keys[index], &values, sizeof(values));
+        if (err != ESP_OK) return err;
+        return handle->commit();
     }
 
     esp_err_t load_imu_rotation(float& rotate_angle_rad)
     {
-        nvs_handle_t handle;
-        esp_err_t err = nvs_open("pid", NVS_READONLY, &handle);
+        esp_err_t err = ESP_OK;
+        const auto handle = nvs::open_nvs_handle(NVS_NAMESPACE, NVS_READONLY, &err);
         if (err != ESP_OK) return err;
 
         float val = DEFAULT_IMU_ROTATE_RAD;
-        size_t size = sizeof(val);
-        err = nvs_get_blob(handle, IMU_ROTATE_KEY, &val, &size);
-        nvs_close(handle);
+        err = read_blob(*handle, IMU_ROTATE_KEY, val);
         if (err != ESP_OK) return err;
-        if (size != sizeof(val)) return ESP_ERR_NVS_INVALID_LENGTH;
 
         rotate_angle_rad = val;
         return ESP_OK;
@@ -138,13 +139,12 @@ namespace robot::pid_storage
 
     esp_err_t save_imu_rotation(const float rotate_angle_rad)
     {
-        nvs_handle_t handle;
-        esp_err_t err = nvs_open("pid", NVS_READWRITE, &handle);
+        esp_err_t err = ESP_OK;
+        const auto handle = nvs::open_nvs_handle(NVS_NAMESPACE, NVS_READWRITE, &err);
         if (err != ESP_OK) return err;
 
-        err = nvs_set_blob(handle, IMU_ROTATE_KEY, &rotate_angle_rad, sizeof(rotate_angle_rad));
-        if (err == ESP_OK) err = nvs_commit(handle);
-        nvs_close(handle);
-        return err;
+        err = handle->set_blob(IMU_ROTATE_KEY, &rotate_angle_rad, sizeof(rotate_angle_rad));
+        if (err != ESP_OK) return err;
+        return handle->commit();
     }
 }

@@ -499,7 +499,7 @@ namespace robot::web_api
             const bool currently_paused = g_controller_paused.load();
             if (!want_running && !currently_paused)
             {
-                ctx->sharing_variables.controller_mutex.lock();
+                ctx->sharing_variables.run_bdc = false;
                 for (auto& motor : ctx->devices.motors)
                 {
                     motor.stop();
@@ -510,7 +510,7 @@ namespace robot::web_api
             else if (want_running && currently_paused)
             {
                 g_controller_paused.store(false);
-                ctx->sharing_variables.controller_mutex.unlock();
+                ctx->sharing_variables.run_bdc = true;
                 ESP_LOGI(TAG, "ControllerTask RESUMED via Web API");
             }
 

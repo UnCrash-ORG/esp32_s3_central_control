@@ -6,7 +6,6 @@
 #include "include/my_tasks.h"
 #include "include/pin_config.h"
 
-constexpr float DB_12 = 1 / 0.2511886;
 constexpr int BAT_CHK_PERIOD_MS = 1000;
 constexpr int BAT_CHK_SAMPLE_COUNT = 16;
 constexpr float VOLT_RATIO = (56.2f + 10.0f) / 10.0f;
@@ -48,7 +47,7 @@ constexpr float VOLT_RATIO = (56.2f + 10.0f) / 10.0f;
             voltage_mv_sum += voltage_mv;
         }
         const float avg_voltage_mv = static_cast<float>(voltage_mv_sum) / static_cast<float>(BAT_CHK_SAMPLE_COUNT);
-        sharing_context->sharing_variables.battery_voltage_v = avg_voltage_mv * VOLT_RATIO * DB_12 / 1000.0f;
+        sharing_context->sharing_variables.battery_voltage_v = avg_voltage_mv * VOLT_RATIO / 1000.0f;
         vTaskDelay(pdMS_TO_TICKS(BAT_CHK_PERIOD_MS));
     }
 }

@@ -7,7 +7,6 @@
 #include "mutex"
 #include "numbers"
 #include "components/Mecanum/mecanum.h"
-#include "tuple"
 
 constexpr float DIAMETER_WHEEL_M = 0.075;
 constexpr float H = 1; //TODO: Wait to be measured

@@ -12,7 +12,7 @@ mecanum::mecanum(const float W, const float H, const float D) :
 {
 }
 
-mecanum_t mecanum::calc(float target_vx, float target_vy, float target_omega_rad) const
+mecanum_t mecanum::calc(const float target_vx, const float target_vy, const float target_omega_rad) const
 {
     return {
         .v_fl = (target_vx - target_vy - target_omega_rad * K) / PERIMETER_M,

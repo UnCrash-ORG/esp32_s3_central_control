@@ -46,8 +46,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, "0.0.0.0", () => {
-    console.log(`\n========================================================`);
-    console.log(`  Robot 调参前端已启动: http://localhost:${PORT}`);
-    console.log(`  按 Ctrl+C 停止服务`);
-    console.log(`========================================================\n`);
+    console.log(`  Local web page running at: http://localhost:${PORT}`);
 });

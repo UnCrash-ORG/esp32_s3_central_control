@@ -7,7 +7,7 @@
 #include "include/pin_config.h"
 
 constexpr int BAT_CHK_PERIOD_MS = 1000;
-constexpr int BAT_CHK_SAMPLE_COUNT = 16;
+constexpr int BAT_CHK_SAMPLE_COUNT = 128;
 constexpr float VOLT_RATIO = (56.2f + 10.0f) / 10.0f;
 
 [[noreturn]] void robot::tasks::battery_voltage_check(void* pvParameters)

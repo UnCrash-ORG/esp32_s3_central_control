@@ -69,7 +69,7 @@ const state = {
         output_min: -5,
         output_max: 5,
     },
-    controllerRunning: true,
+    controllerRunning: false,
     targetVelocity: {
         vx: 0,
         vy: 0,
